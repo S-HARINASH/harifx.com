@@ -139,3 +139,26 @@ test("consistency changes only on promotion to funded",async()=>{
   assert.equal(funded.consistency,50);
   assert.equal(funded.history[1].consistency,35);
 });
+
+test("Legion and FTM programs, search aliases and funded terms",async()=>{
+  const {findPlans,advance,create}=await import("../app/plans.ts");
+  const select=q=>findPlans("Forex & CFDs",q);
+  assert.equal(select("Legion Funding").length,5);
+  assert.equal(select("FTM").length,7);
+  assert.deepEqual(select("ftm"),select("funded trader markets"));
+  for(const p of [...select("Legion"),...select("FTM")]) assert.ok(new URL(p.url).protocol==="https:");
+  const one=create(select("Legion Funding 1-Step")[0]);
+  assert.equal(one.mode,"Static");
+  assert.equal(advance(one).mode,"Trailing");
+  assert.equal(advance(one).min,5);
+  const two=advance(create(select("FTM 2-step")[0]));
+  assert.equal(two.min,3);
+  assert.equal(advance(two).dayType,"Profitable");
+  assert.equal(advance(two).min,5);
+  const nitro={...create(select("FTM 1 step Nitro")[0]),best:500,base:2000};
+  assert.equal(check(nitro).ratio,50);
+  const funded={...advance(nitro),best:500,base:2000};
+  assert.equal(funded.consistency,45);
+  assert.equal(check(funded).ratio,25);
+  assert.equal(create(select("FTM Instant Funding Pro")[0]).stage,"Funded");
+});

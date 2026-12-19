@@ -97,9 +97,9 @@ function Report({ a }: any) {
         <span>Daily room</span>
         <b>{+a.daily ? money(r.dayLeft) : "No limit"}</b>
       </div>
-      {!r.funded && (
+      {(!r.funded || +a.min > 0) && (
         <div className="between">
-          <span>{a.dayType} days</span>
+          <span>{a.dayType} days{r.funded ? " for payout" : ""}</span>
           <b>
             {r.days} / {a.min}
           </b>
@@ -996,7 +996,7 @@ export default function Props({
                           base: "",
                           ...(v === "Funded"
                             ? {
-                                evaluationTerms: { daily: a.daily, loss: a.loss, min: a.min, consistency: a.consistency },
+                                evaluationTerms: { mode: a.mode, dayType: a.dayType, daily: a.daily, loss: a.loss, min: a.min, consistency: a.consistency },
                                 ...fundedTerms(a),
                               }
                             : a.stage === "Funded" ? a.evaluationTerms ?? {} : {}),
@@ -1185,7 +1185,7 @@ export default function Props({
                   {+a.consistency > 0 && (
                     <>
                       {field("best", "Best day ($)")}
-                      {field("base", "Eligible profit ($)")}
+                      {a.targetBasis && a.stage !== "Funded" ? <p>Consistency uses the phase profit target.</p> : field("base", "Eligible profit ($)")}
                     </>
                   )}
                 </div>

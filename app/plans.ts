@@ -36,6 +36,17 @@ const urls: Record<string, string> = {
   ftp1: "https://help.fundedtradingplus.com/1-step-express-program-information/",
   rock1: "https://help.fundingrock.com/en/articles/15787609-1-step-guide",
   rock2: "https://help.fundingrock.com/en/articles/15787621-2-step-guide",
+  legTwo: "https://legionfunding.com/two-step",
+  legOne: "https://legionfunding.com/one-step",
+  legFast: "https://legionfunding.com/fast-track",
+  legInstant: "https://legionfunding.com/instant-funding",
+  legFlash: "https://legionfunding.com/instant-flash",
+  ftmNitro: "https://www.fundedtradermarkets.com/faq/category/1-step-nitro-evaluation",
+  ftmInfinity: "https://www.fundedtradermarkets.com/faq/category/1-step-infinity-evaluation",
+  ftmPlus: "https://www.fundedtradermarkets.com/faq/category/2-step-plus-evaluation",
+  ftmStandard: "https://www.fundedtradermarkets.com/faq/category/instant-funding",
+  ftmPro: "https://www.fundedtradermarkets.com/faq/category/instant-funding-pro",
+  ftmInstantPlus: "https://www.fundedtradermarkets.com/faq/category/instant-funding-plus",
 };
 export const plans: Trade[] = [];
 function add(
@@ -386,6 +397,47 @@ add("FundingRock", "1-Step", "rock1", [10], 6, 3, 0,
 add("FundingRock", "2-Step", "rock2", [6, 6], 6, 3, 0,
   "Funded consistency is 30%. Check weekend holding add-ons and first reward eligibility after 14 days.",
   { fundConsistency: 30 });
+const legion = "Legion Funding";
+const legionRewards = { split: 80, cycle: "On demand" };
+add(legion, "Two Step", "legTwo", [8, 5], 10, 4, 3,
+  "Trade at least three days per phase. Funded accounts require five trading days. Check the $100 payout minimum.",
+  { ...legionRewards, fundMin: 5 });
+add(legion, "One Step", "legOne", [10], 6, 3, 4,
+  "After evaluation the 6% limit trails and the minimum becomes five trading days. Enter the firm's current loss floor.",
+  { ...legionRewards, fundMode: "Trailing", fundMin: 5 });
+add(legion, "Fast Track", "legFast", [6], 5, 3, 0,
+  "Record the activation fee after passing. The funded 5% limit trails. Verify any day requirements in your agreement.",
+  { ...legionRewards, fundMode: "Trailing" });
+add(legion, "Instant Funding", "legInstant", [], 5, 3, 0,
+  "Check the 3% buffer and $100 payout minimum before requesting a reward. Enter the current trailing floor.",
+  { ...legionRewards, mode: "Trailing", consistency: 20 });
+add(legion, "Instant Flash", "legFlash", [], 4, 3, 0,
+  "Check the separate 1% maximum risk per symbol. The account loss figures do not track open risk by symbol.",
+  { split: 70, cycle: "Daily" });
+
+const ftm = "Funded Trader Markets";
+const ftmDays = { fundMin: 5, fundDayType: "Profitable" };
+const ftmPayout = "Count five days with at least 0.5% profit each for payout eligibility.";
+add(ftm, "1-Step Nitro", "ftmNitro", [10], 6, 4, 0,
+  "Use the phase target as the consistency base during evaluation, then total profit once funded. The trailing floor locks at starting balance. " + ftmPayout,
+  { ...ftmDays, mode: "Trailing", consistency: 50, fundConsistency: 45, targetBasis: true });
+add(ftm, "1-Step Infinity", "ftmInfinity", [9], 3, 3, 0,
+  "Check the progressive reward buffer. The 80% split rises to 85% at reward five and 90% from reward six. Update the split when eligible.",
+  { split: 80, cycle: "On demand" });
+add(ftm, "1-Step Infinity Plus", "ftmInfinity", [9], 3, 3, 0,
+  "Fixed 80% split. Balance must be at least 1% above starting capital for a reward. Check the reward cap.",
+  { split: 80, cycle: "On demand" });
+add(ftm, "2-Step Plus", "ftmPlus", [8, 5], 10, 4, 3,
+  "FAQ limits differ from the 3% daily and 8% overall shown on the product page. Confirm your agreement. Check the 1% floating loss rule and split add-on. " + ftmPayout,
+  { ...ftmDays, split: 70 });
+const instantRules = { mode: "Trailing", consistency: 15, dayType: "Profitable" };
+add(ftm, "Instant Funding Standard", "ftmStandard", [], 5, 3, 5,
+  "Enter the trailing floor based on highest balance. " + ftmPayout, instantRules);
+add(ftm, "Instant Funding Pro", "ftmPro", [], 3, 3, 5,
+  "The detailed FAQ specifies 3% daily, while its introduction says no daily limit. Verify your dashboard before use. " + ftmPayout, instantRules);
+add(ftm, "Instant Funding Plus", "ftmInstantPlus", [], 6, 3, 5,
+  "The trailing floor locks at starting balance after 6% profit. " + ftmPayout,
+  { ...instantRules, split: 80 });
 add(
   "Custom",
   "Your agreement",
@@ -417,7 +469,9 @@ export function create(p = plans[0]): Trade {
 }
 export function fundedTerms(a: Trade) {
   return {
-    min: 0,
+    min: a.fundMin ?? 0,
+    dayType: a.fundDayType ?? a.dayType,
+    mode: a.fundMode ?? a.mode,
     loss: a.fundLoss ?? a.loss,
     daily: a.fundDaily ?? a.daily,
     consistency: a.fundConsistency ?? (a.firm === "Tradeify FX" ? 0 : a.consistency),
@@ -431,7 +485,9 @@ export function findPlans(market: string, query: string) {
     const group = p.firm === "Custom" ? "Custom" :
       p.firm === "Tradeify Futures" ? "Futures" : "Forex & CFDs";
     return (market === "All markets" || market === group) &&
-      normalize(p.firm + p.plan).includes(key);
+      ((key !== "ftm" && normalize(p.firm + p.plan).includes(key)) ||
+        (p.firm === ftm && normalize("FTM" + p.plan).includes(key)) ||
+        (p.firm === legion && normalize(p.firm + p.plan.replace("One", "1").replace("Two", "2")).includes(key)));
   });
 }
 

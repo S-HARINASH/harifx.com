@@ -147,8 +147,9 @@ export function check(a: Trade) {
   const incomplete = !present(a.balance) || !present(a.equity) || !(start>0) || !present(a.loss);
   const remaining = max == null || incomplete || !present(max) ? null : Math.min(eq, b) - max,
     dayLeft = daily == null || incomplete || !present(daily) ? null : eq - daily;
+  const basis = a.targetBasis && !funded ? target : a.base;
   const ratio =
-    a.consistency && a.best > 0 && a.base > 0 ? (a.best / a.base) * 100 : null;
+    a.consistency && a.best > 0 && basis > 0 ? (a.best / basis) * 100 : null;
   const meets =
     !+a.consistency || (ratio != null && ratio <= +a.consistency + 1e-8);
   const days = (a.dayType === "Trading" ? +a.days : +a.good) || 0;
