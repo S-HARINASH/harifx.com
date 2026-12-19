@@ -1,0 +1,13 @@
+node_modules/
+.wrangler/
+dist/
+public/ocr/
+.dev.vars*
+.env*
+*.pem
+*.zip
+*.log
+*.db
+*.sqlite*
+*.csv
+*.xlsx

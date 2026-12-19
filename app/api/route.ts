@@ -1,0 +1,244 @@
+import { grants, permitted } from "../permissions";
+import { current, legit } from "../session";
+import { eq } from "drizzle-orm";
+import { env } from "cloudflare:workers";
+import { getDb } from "../../db";
+import { trades } from "../../db/schema";
+import { transition } from "../plans";
+import { cents } from "../logic";
+import type { Trade } from "../model";
+const bad = (msg = "Invalid record") => new Response(msg, { status: 400 });
+export async function GET(request: Request) {
+  const user = await current(request);
+  if (!user) return new Response(null, { status: 401 });
+  const scope = user.id === "legacy" ? "" : user.id + "/";
+  const key = new URL(request.url).searchParams.get("image");
+  if (key) {
+    if (
+      !/^[a-f0-9-]{36}$/.test(key) ||
+      (user.role === "visitor" && !grants(user).includes("proof"))
+    )
+      return new Response(null, { status: 404 });
+    const matches = await env
+      .DB!.prepare("SELECT data FROM trades WHERE owner=? AND instr(data,?)>0")
+      .bind(user.id, JSON.stringify(key))
+      .all<{ data: string }>();
+    const records = permitted(
+      user,
+      matches.results.map((x) => JSON.parse(x.data)),
+    );
+    if (
+      !records.some((x) =>
+        JSON.stringify(x).includes('"image":' + JSON.stringify(key)),
+      )
+    )
+      return new Response(null, { status: 404 });
+    const f = await env.BUCKET!.get(scope + key);
+    return f
+      ? new Response(f.body, {
+          headers: {
+            "Content-Type": f.httpMetadata!.contentType!,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+          },
+        })
+      : new Response(null, { status: 404 });
+  }
+  return Response.json(
+    permitted(
+      user,
+      (
+        await getDb().select().from(trades).where(eq(trades.owner, user.id))
+      ).map((t) => JSON.parse(t.data)),
+    ),
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}
+const trade = (t: Trade) => !t.kind || t.kind === "trade";
+export async function POST(request: Request) {
+  const user = await current(request);
+  if (
+    !user ||
+    request.headers.get("x-hfx-user") !== user.name ||
+    user.role === "visitor" ||
+    !legit(request)
+  )
+    return new Response(null, { status: 403 });
+  const scope = user.id === "legacy" ? "" : user.id + "/";
+  const form = await request.formData(),
+    t = JSON.parse(String(form.get("trade"))),
+    file = form.get("file"),
+    del = form.has("delete");
+  const db = env.DB!,
+    id = t.id || crypto.randomUUID();
+  const rows: Trade[] = (
+    await getDb().select().from(trades).where(eq(trades.owner, user.id))
+  ).map((r) => JSON.parse(r.data));
+  const old = rows.find((v) => v.id === id);
+  if (t.id && (!old || old.kind !== t.kind)) return bad();
+  if (
+    t.kind &&
+    ![
+      "account",
+      "payout",
+      "proof",
+      "certificate",
+      "trade",
+      "strategy",
+    ].includes(t.kind)
+  )
+    return bad();
+  if (
+    [t.url, t.link, t.qr].some(
+      (v) => v && (typeof v !== "string" || !/^https?:\/\//i.test(v)),
+    )
+  )
+    return bad();
+  if (t.kind === "account") {
+    t.history = old?.history || [];
+    t.proofs = old?.proofs || [];
+  }
+  if (
+    !del &&
+    ((trade(t) &&
+      !(
+        t.entry > 0 &&
+        (t.sl == null ||
+          (t.sl > 0 &&
+            (t.entry - t.sl) * (t.direction === "Long" ? 1 : -1) > 0)) &&
+        (!t.tp ||
+          (t.tp > 0 &&
+            (t.tp - t.entry) * (t.direction === "Long" ? 1 : -1) > 0)) &&
+        (t.r == null || Number.isFinite(t.r))
+      )) ||
+      JSON.stringify(t).length > 95000 ||
+      (t.link && !/^https?:\/\//i.test(t.link)))
+  )
+    return bad();
+  if (t.kind === "account" && del && rows.some((v) => v.account === id))
+    return bad("Archive accounts with existing activity.");
+  const upload = !del && file instanceof File && file.size > 0;
+  if (
+    upload &&
+    (file.size > 8388608 ||
+      !["image/png", "image/jpeg", "image/webp"].includes(file.type))
+  )
+    return bad("Use a PNG, JPG or WebP image under 8 MB.");
+  t.id = id;
+  t.image = upload ? crypto.randomUUID() : (t.image && old?.image) || "";
+  const others = rows.filter((x) => x.id !== id);
+  if (
+    !del &&
+    trade(t) &&
+    t.account &&
+    t.account !== "personal" &&
+    !t.image &&
+    !t.link
+  )
+    return bad("Attach trade proof or a chart link.");
+  if (
+    !del &&
+    trade(t) &&
+    t.ticket &&
+    others.some(
+      (x) => trade(x) && x.account === t.account && x.ticket === t.ticket,
+    )
+  )
+    return bad("This ticket is already in this journal.");
+  const updated: Trade[] = [];
+  const all = del ? others : [...others, t];
+  function reconcile(a: Trade) {
+    const entries = all.filter(
+      (x) => trade(x) && x.account === a.id && x.stage === a.stage,
+    );
+    a.hasOpen = entries.some((x) => x.result === "Open");
+    if (trade(t)) {
+      const before = new Set(
+        rows
+          .filter((x) => trade(x) && x.account === a.id && x.stage === a.stage)
+          .map((x) => x.date),
+      ).size;
+      const after = new Set(entries.map((x) => x.date)).size;
+      a.days = Math.max(after, (+a.days || 0) + after - before);
+    } else
+      a.days = Math.max(+a.days || 0, new Set(entries.map((x) => x.date)).size);
+    return transition(a);
+  }
+  if (trade(t)) {
+    for (const acc of rows.filter(
+      (x) =>
+        x.kind === "account" && (x.id === t.account || x.id === old?.account),
+    )) {
+      if (
+        (old?.account === acc.id && old?.stage !== acc.stage) ||
+        (!del && t.account === acc.id && t.stage !== acc.stage)
+      )
+        return bad(
+          "This phase is archived. View its proof from the phase badge.",
+        );
+      const change = (v?: Trade) =>
+        v && v.account === acc.id && v.result !== "Open"
+          ? Number(v.net) || 0
+          : 0;
+      if (!del && t.account === acc.id && acc.status !== "Active" && !old)
+        return bad("Use an active account.");
+      const delta = cents((del ? 0 : change(t)) - change(old));
+      if (acc.balance < 0)
+        return bad(
+          "Correct the imported account balance before logging a trade.",
+        );
+      updated.push(
+        reconcile({
+          ...acc,
+          balance: cents(+acc.balance + delta),
+          equity: cents(+acc.equity + delta),
+          checked: t.date > acc.checked ? t.date : acc.checked,
+        }),
+      );
+    }
+  }
+  if (!del && t.kind === "account") {
+    if (t.balance < 0 || !Array.isArray(t.history))
+      return bad(
+        "Use the current account balance, not a negative history total.",
+      );
+    if (
+      old &&
+      old.checked !== t.checked &&
+      old.balance !== t.balance &&
+      old.stage !== t.stage
+    )
+      return bad("Reload the current account.");
+    if (old?.image && upload)
+      t.proofs = [
+        ...(old.proofs || []),
+        { image: old.image, date: old.checked },
+      ];
+    if (old && old?.stage !== t.stage)
+      return bad("Phase changed. Refresh and reopen this account.");
+    updated.push(reconcile(t));
+  } else if (!del) updated.push(t);
+  if (upload)
+    await env.BUCKET!.put(scope + t.image, await file.arrayBuffer(), {
+      httpMetadata: { contentType: file.type },
+    });
+  const ops = updated.map((v) =>
+    db
+      .prepare(
+        "INSERT INTO trades (id,data,owner) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE trades.owner=excluded.owner",
+      )
+      .bind(v.id, JSON.stringify(v), user.id),
+  );
+  if (del)
+    ops.push(
+      db.prepare("DELETE FROM trades WHERE id=? AND owner=?").bind(id, user.id),
+    );
+  await db.batch(ops);
+  if (
+    old?.image &&
+    (del || old.image !== t.image) &&
+    !(t.kind === "account" && upload)
+  )
+    await env.BUCKET!.delete(scope + old.image).catch(() => {});
+  return Response.json({ id, updated });
+}
