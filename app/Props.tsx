@@ -136,6 +136,7 @@ export default function Props({
     [filter, F] = useState("All firms"),
     [sel, Q] = useState("All accounts"),
     [lib, L] = useState(false),
+    [query, search] = useState(""),
     [del, D] = useState(false);
   const list: Trade[] = accounts.filter(
     (x: Trade) => filter === "All firms" || name(x) === filter,
@@ -166,7 +167,9 @@ export default function Props({
     update({
       [k]: v,
       ...(k === "balance" && +a!.balance === +a!.equity ? { equity: v } : {}),
-      ...(["amount", "date", "qr"].includes(k) ? { manual: false } : {}),
+      ...(["amount", "date", "qr", "image"].includes(k)
+        ? { manual: false }
+        : {}),
       ...(k === "capital" &&
       !a?.id &&
       a?.balance == a?.capital &&
@@ -275,12 +278,31 @@ export default function Props({
       </div>
       {lib ? (
         <section>
-          <h2>Program library</h2>
+          <div className="between rules9">
+            <h2>Rule library</h2>
+            <input
+              type="search"
+              aria-label="Search firm or plan"
+              placeholder="Search firm or plan"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+          </div>
           <p>
-            {plans.length - 1} editable templates · December 2026 research.
-            Confirm the agreement for your purchase date. Figures describe
-            evaluation unless direct funding applies.
+            December 2026 templates · Open a plan for details. Check the
+            issuer’s terms for your purchase date. Existing accounts keep their
+            saved rules.
           </p>
+          {!plans.some((p) =>
+            (p.firm + " " + p.plan)
+              .toLowerCase()
+              .includes(query.trim().toLowerCase()),
+          ) && (
+            <p>
+              No matching plan.{" "}
+              <button onClick={() => search("")}>Clear search</button>
+            </p>
+          )}
           <div className="scroll">
             <table>
               <thead>
@@ -300,35 +322,49 @@ export default function Props({
                 </tr>
               </thead>
               <tbody>
-                {plans.map((p) => (
-                  <tr key={p.firm + p.plan}>
-                    <td>{p.firm}</td>
-                    <td>{p.plan}</td>
-                    <td>
-                      {p.targets.map((n: number) => n + "%").join(" / ") ||
-                        "Direct"}
-                    </td>
-                    <td>
-                      {+p.loss.toFixed(3)}% · {p.mode}
-                    </td>
-                    <td>{p.daily ? p.daily + "%" : "—"}</td>
-                    <td>
-                      {p.min} {p.dayType.toLowerCase()}
-                    </td>
-                    <td>
-                      {p.url && (
-                        <a href={p.url} target="_blank" rel="noreferrer">
-                          Source
-                        </a>
-                      )}
-                    </td>
-                    <td>
-                      <button hidden={visitor} onClick={() => open(create(p))}>
-                        Use plan
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {plans
+                  .filter((p) =>
+                    (p.firm + " " + p.plan)
+                      .toLowerCase()
+                      .includes(query.trim().toLowerCase()),
+                  )
+                  .map((p) => (
+                    <tr key={p.firm + p.plan}>
+                      <td>{p.firm}</td>
+                      <td>
+                        <details className="detail9">
+                          <summary>{p.plan}</summary>
+                          <p>{p.note}</p>
+                        </details>
+                      </td>
+                      <td>
+                        {p.targets.map((n: number) => n + "%").join(" / ") ||
+                          "Direct"}
+                      </td>
+                      <td>
+                        {+p.loss.toFixed(3)}% · {p.mode}
+                      </td>
+                      <td>{p.daily ? p.daily + "%" : "—"}</td>
+                      <td>
+                        {p.min} {p.dayType.toLowerCase()}
+                      </td>
+                      <td>
+                        {p.url && (
+                          <a href={p.url} target="_blank" rel="noreferrer">
+                            Source
+                          </a>
+                        )}
+                      </td>
+                      <td>
+                        <button
+                          hidden={visitor}
+                          onClick={() => open(create(p))}
+                        >
+                          Use plan
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
@@ -529,6 +565,7 @@ export default function Props({
                 </p>
               </>
             ))}
+          {view === "Dashboard" && <FirmMonth paid={paid} visible={visible} />}
           {view === "Dashboard" && (
             <Earnings
               paid={paid}
@@ -623,79 +660,15 @@ export default function Props({
                   </button>
                 )}
               </div>
-              {view === "Payouts" ? (
-                <>
-                  <p>
-                    Amounts received after splits and fees. A certificate alone
-                    never counts as income.
-                  </p>
-                  <div className="scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          {["Date", "Account", "Received", "Review", ""].map(
-                            (k) => (
-                              <th key={k}>{k}</th>
-                            ),
-                          )}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {paid
-                          .sort((x, y) => y.date.localeCompare(x.date))
-                          .map((p) => (
-                            <tr key={p.id}>
-                              <td>{p.date}</td>
-                              <td>{accountName(acct(p.account))}</td>
-                              <td>{money(p.amount)}</td>
-                              <td>
-                                {p.manual ? "Manually verified" : "Unverified"}
-                              </td>
-                              <td>
-                                <button
-                                  hidden={visitor}
-                                  onClick={() => open(p)}
-                                >
-                                  Edit
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <p>
-                    Certificates and proof attached to payments. Check QR
-                    destinations with the issuer before verifying.
-                  </p>
-                  <div className="gallery">
-                    {docs.map((x) => (
-                      <article key={x.id}>
-                        <a target="_blank" href={"/api?image=" + x.image}>
-                          <img
-                            loading="lazy"
-                            alt="View certificate"
-                            src={"/api?image=" + x.image}
-                          />
-                        </a>
-                        <b>{accountName(acct(x.account))}</b>
-                        <p>
-                          {x.date} ·{" "}
-                          {x.manual ? "Manually verified" : "Unverified"}
-                        </p>
-                        <button hidden={visitor} onClick={() => open(x)}>
-                          {x.kind === "payout"
-                            ? "View payment"
-                            : "Review certificate"}
-                        </button>
-                      </article>
-                    ))}
-                  </div>
-                </>
-              )}
+              <Records
+                key={view + filter + sel}
+                rows={view === "Payouts" ? paid : docs}
+                gallery={view === "Certificates"}
+                open={open}
+                visitor={visitor}
+                acct={acct}
+                Modal={Modal}
+              />
             </section>
           )}
           {phase && (
@@ -840,6 +813,7 @@ export default function Props({
         >
           <form
             key={a.id || a.plan || "pay"}
+            onChange={() => E("")}
             onSubmit={async (e) => {
               e.preventDefault();
               E("");
@@ -870,6 +844,8 @@ export default function Props({
                   "This account has linked trades or payouts. Set its status to Archived to retain its records.",
                 );
               const fd = new FormData(e.currentTarget);
+              if (error.startsWith("Possible duplicate."))
+                fd.set("confirmedDuplicate", "yes");
               if (
                 !del &&
                 ["certificate", "proof"].includes(a.kind) &&
@@ -1323,7 +1299,13 @@ export default function Props({
                 formNoValidate={del}
                 className={del ? "danger" : "primary"}
               >
-                {del ? "Confirm deletion" : busy ? "Saving…" : "Save " + a.kind}
+                {del
+                  ? "Confirm deletion"
+                  : busy
+                    ? "Saving…"
+                    : error.startsWith("Possible duplicate.")
+                      ? "Save anyway"
+                      : "Save " + a.kind}
               </button>
             </footer>
           </form>
@@ -1457,5 +1439,214 @@ function Earnings({ paid, visible, earned, spent, roi }: any) {
         })}
       </section>
     </div>
+  );
+}
+function Records({ rows, gallery, open, visitor, acct, Modal }: any) {
+  const [status, setStatus] = useState("All"),
+    [month, setMonth] = useState(""),
+    [zoom, Z] = useState<Trade | null>(null);
+  const filtered: Trade[] = rows
+    .filter(
+      (r: Trade) =>
+        (!month || r.date?.startsWith(month)) &&
+        (status === "All" || !!r.manual === (status === "Verified")),
+    )
+    .sort((a: Trade, b: Trade) => b.date.localeCompare(a.date));
+  const months = [
+    ...new Set<string>(rows.map((x: Trade) => x.date.slice(0, 7))),
+  ]
+    .sort()
+    .reverse();
+  const stamp = (r: Trade) => (
+    <span className={"badge9 " + (r.manual ? "yes9" : "")}>
+      {r.manual ? (
+        <>
+          <ShieldCheck /> Manually verified
+        </>
+      ) : (
+        "Unverified"
+      )}
+    </span>
+  );
+  const photo = (r: Trade) => (
+    <button
+      className="photo9"
+      aria-label={"Enlarge proof for " + accountName(acct(r.account))}
+      onClick={() => Z(r)}
+    >
+      <img loading="lazy" alt="Proof" src={"/api?image=" + r.image} />
+    </button>
+  );
+  return (
+    <div className="ledger records9">
+      {!gallery && !visitor && (
+        <details className="todo9">
+          <summary>
+            Review checklist ·{" "}
+            {rows.filter((r: Trade) => !r.image || !r.manual).length} pending
+          </summary>
+          {rows.every((r: Trade) => r.image && r.manual) && (
+            <p>No outstanding checks.</p>
+          )}
+          {rows
+            .filter((r: Trade) => !r.image || !r.manual)
+            .map((r: Trade) => (
+              <button key={r.id} onClick={() => open(r)}>
+                <span>
+                  {accountName(acct(r.account))} · {r.date} · {money(r.amount)}
+                </span>
+                <span>
+                  {[!r.image && "Missing proof", !r.manual && "Unverified"]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </button>
+            ))}
+        </details>
+      )}
+      <div className="tools9">
+        <select
+          aria-label="Filter by month"
+          value={month}
+          onChange={(e) => setMonth(e.target.value)}
+        >
+          <option value="">All months</option>
+          {months.map((m) => (
+            <option key={m} value={m}>
+              {new Date(m + "-01T12:00").toLocaleDateString("en-GB", {
+                month: "long",
+                year: "numeric",
+              })}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter by verification"
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+        >
+          <option value="All">All statuses</option>
+          <option>Verified</option>
+          <option>Unverified</option>
+        </select>
+        <span>
+          {filtered.length} {gallery ? "documents" : "payments"}
+          {!gallery &&
+            " · " +
+              money(filtered.reduce((s, r) => s + Number(r.amount), 0)) +
+              " received"}
+        </span>
+      </div>
+      {!filtered.length && (
+        <p>
+          {month || status !== "All"
+            ? "No matches. Try a different month or status."
+            : gallery
+              ? "Add a certificate or attach proof to a payout."
+              : "Record a payout after you receive it."}
+        </p>
+      )}
+      <div className={gallery ? "cards9" : "payments9"}>
+        {filtered.map((r) => (
+          <article key={r.id}>
+            {r.image ? (
+              photo(r)
+            ) : (
+              <span className="blank9">
+                <Wallet />
+              </span>
+            )}
+            <div className="meta9">
+              <strong>{accountName(acct(r.account))}</strong>
+              <small>
+                {new Date(r.date + "T12:00").toLocaleDateString("en-GB", {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                })}
+                {gallery &&
+                  (r.kind === "payout" ? " · Payout proof" : " · Certificate")}
+              </small>
+            </div>
+            {!gallery && <strong className="value9">{money(r.amount)}</strong>}
+            {stamp(r)}
+            {!visitor && (
+              <button className="edit9" onClick={() => open(r)}>
+                {gallery
+                  ? r.kind === "payout"
+                    ? "Payment"
+                    : "Review"
+                  : "Edit"}
+              </button>
+            )}
+          </article>
+        ))}
+      </div>
+      {zoom && (
+        <Modal title={accountName(acct(zoom.account))} close={() => Z(null)}>
+          <img
+            className="large9"
+            alt="Full proof"
+            src={"/api?image=" + zoom.image}
+          />
+          <div className="tools9">
+            {stamp(zoom)}
+            <a
+              href={"/api?image=" + zoom.image}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Original image ↗
+            </a>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+function FirmMonth({ paid, visible }: any) {
+  const months = [
+    ...new Set<string>(paid.map((r: Trade) => r.date.slice(0, 7))),
+  ]
+    .sort()
+    .reverse();
+  const [selected, set] = useState("");
+  const month = months.includes(selected) ? selected : months[0];
+  if (!month) return null;
+  const totals = new Map<string, number>();
+  for (const r of paid)
+    if (r.date.startsWith(month)) {
+      const firm = name(visible.find((v: Trade) => v.id === r.account));
+      totals.set(firm, (totals.get(firm) || 0) + Number(r.amount));
+    }
+  return (
+    <section className="ledger firm9">
+      <div className="between">
+        <h3>Monthly payouts by firm</h3>
+        <select
+          aria-label="Earnings month"
+          value={month}
+          onChange={(e) => set(e.target.value)}
+        >
+          {months.map((m) => (
+            <option key={m}>{m}</option>
+          ))}
+        </select>
+      </div>
+      {[...totals]
+        .sort((a, b) => b[1] - a[1])
+        .map(([firm, n]) => (
+          <div key={firm} className="between">
+            <span>{firm}</span>
+            <b>{money(n)}</b>
+          </div>
+        ))}
+      <div className="between">
+        <strong>Total received</strong>
+        <strong className="green">
+          {money([...totals.values()].reduce((a, b) => a + b, 0))}
+        </strong>
+      </div>
+    </section>
   );
 }

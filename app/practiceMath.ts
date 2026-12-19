@@ -81,19 +81,25 @@ export function simulate(
     draw: number[] = [],
     paths: number[][] = [];
   let breached = 0;
+  const failures = Array<number>(steps + 1).fill(0);
   for (let i = 0; i < 1000; i++) {
     let bal = start,
       high = start,
       dd = 0;
     const path = [start];
-    for (let j = 0; j < steps; j++) {
+    const draws = Array<number>(steps);
+    for (let k = 0; k < steps; k++) {
       seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
-      bal += risk * sample[Math.floor((seed / 4294967296) * sample.length)];
+      draws[k] = sample[Math.floor((seed / 4294967296) * sample.length)];
+    }
+    for (let j = 0; j < steps; j++) {
+      bal += risk * draws[j];
       high = Math.max(high, bal);
       dd = Math.max(dd, high - bal);
       if (i < 18) path.push(bal);
       if (bal <= (trailing ? high : start) - limit + 1e-8) {
         breached++;
+        failures[j + 1]++;
         break;
       }
     }
@@ -103,7 +109,9 @@ export function simulate(
   }
   ends.sort((a, b) => a - b);
   draw.sort((a, b) => a - b);
+  let alive = 1000;
   return {
+    survival: failures.map((n) => (alive -= n) / 10),
     breached,
     median: (ends[499] + ends[500]) / 2,
     dd: draw[949],

@@ -150,6 +150,68 @@ export async function POST(request: Request) {
   t.id = id;
   t.image = upload ? crypto.randomUUID() : (t.image && old?.image) || "";
   const others = rows.filter((x) => x.id !== id);
+  if (!del && ["payout", "certificate", "proof"].includes(t.kind)) {
+    if (
+      t.kind === "payout" &&
+      (!Number.isFinite(+t.amount) || !(+t.amount > 0))
+    )
+      return bad("Enter the amount received.");
+    const repeated =
+      t.kind === "payout" &&
+      others.some(
+        (x) =>
+          x.kind === "payout" &&
+          x.account === t.account &&
+          x.date === t.date &&
+          cents(+x.amount) === cents(+t.amount),
+      ) &&
+      (!old ||
+        old.account !== t.account ||
+        old.date !== t.date ||
+        +old.amount !== +t.amount);
+    const digest = async (b: ArrayBuffer) =>
+      Array.from(
+        new Uint8Array(await crypto.subtle.digest("SHA-256", b)),
+        (v) => v.toString(16).padStart(2, "0"),
+      ).join("");
+    t.proofHash = t.image ? old?.proofHash : undefined;
+    let repeatImage = false;
+    if (upload) {
+      t.proofHash = await digest(await file.arrayBuffer());
+      const candidates = others.filter(
+        (x) => x.image && ["payout", "certificate", "proof"].includes(x.kind),
+      );
+      repeatImage = candidates.some((x) => x.proofHash === t.proofHash);
+      if (!repeatImage && !form.has("confirmedDuplicate")) {
+        const legacy = candidates
+          .filter((x) => !x.proofHash)
+          .sort(
+            (a, b) =>
+              Number(b.account === t.account) - Number(a.account === t.account),
+          );
+        for (const x of legacy.slice(0, 12)) {
+          const key = scope + x.image;
+          if ((await env.BUCKET!.head(key))?.size !== file.size) continue;
+          const previous = await env.BUCKET!.get(key);
+          if (
+            previous &&
+            (await digest(await previous.arrayBuffer())) === t.proofHash
+          ) {
+            repeatImage = true;
+            break;
+          }
+        }
+      }
+    }
+    if (!form.has("confirmedDuplicate") && (repeated || repeatImage))
+      return bad(
+        "Possible duplicate. " +
+          (repeated ? "A payout has this account, date and amount. " : "") +
+          (repeatImage ? "This image is already attached. " : "") +
+          "Save again only if this is a separate record.",
+      );
+  }
+
   if (
     !del &&
     trade(t) &&

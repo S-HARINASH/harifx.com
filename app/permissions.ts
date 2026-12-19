@@ -28,6 +28,7 @@ export function permitted(p: any, rows: any[]) {
               ["image", "qr", "link", "proofs"].includes(k) ? undefined : v,
             ),
           );
+      delete clean.proofHash;
       if (!prop && clean.account && clean.account !== "personal") {
         clean.account = "linked";
         delete clean.stage;

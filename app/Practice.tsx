@@ -405,19 +405,24 @@ export function Simulator({ done, accounts, label }: any) {
     .filter((t: Trade) => t.r != null && Number.isFinite(t.r))
     .map((t: Trade) => Number(t.r));
   const { start, limit, risk, steps, mode, source } = v;
-  const result = useMemo(
+  const colors = ["#305eb3", "#007760", "#b14b16"],
+    risks = [+risk / 2, +risk, +risk * 2];
+  const results = useMemo(
     () =>
-      simulate(
-        +start,
-        +limit,
-        +risk,
-        +steps,
-        source === "history" ? sample : [-1],
-        mode === "trailing",
-        v.seed,
+      risks.map((r) =>
+        simulate(
+          +start,
+          +limit,
+          r,
+          +steps,
+          source === "history" ? sample : [-1],
+          mode === "trailing",
+          v.seed,
+        ),
       ),
     [start, limit, risk, steps, mode, source, v.seed, sample.join(",")],
   );
+  const result = results[1];
   const field = (k: string, title: string) => (
     <label>
       {title}
@@ -431,17 +436,10 @@ export function Simulator({ done, accounts, label }: any) {
       />
     </label>
   );
-  const values = result?.paths.flat() || [],
-    low = Math.min(+start - limit, ...values),
-    high = Math.max(+start, ...values);
   return (
-    <div className="practice8">
-      <p>
-        Test a fixed dollar risk per trade against a loss limit. Choose an
-        account to prefill its current balance and overall room, or enter your
-        own scenario.
-      </p>
-      <div className="notes">
+    <div className="practice8 sim9">
+      <div className="control9">
+        <h3>Scenario settings</h3>
         <label>
           Starting values
           <select
@@ -498,86 +496,113 @@ export function Simulator({ done, accounts, label }: any) {
         </label>
       </div>
       {result ? (
-        <>
-          <Figures
-            items={[
-              [
-                source === "history" ? "Survival" : "Survived",
-                source === "history"
-                  ? ((1000 - result.breached) / 10).toFixed(1) + "%"
-                  : result.breached
-                    ? "No"
-                    : "Yes",
-              ],
-              ["Median end", dollars(result.median)],
-              ["95th pct. drawdown", dollars(result.dd)],
-              ["Initial floor", dollars(start - limit)],
-            ]}
-          />
+        <div className="out9">
+          <div className="between">
+            <h3>Survival by trade</h3>
+            {source === "history" && (
+              <button onClick={() => S({ ...v, seed: v.seed + 1 })}>
+                Resample
+              </button>
+            )}
+          </div>
+          <p>
+            {source === "history" ? (
+              <>
+                1,000 scenarios · {sample.length} of {done.length} trades with
+                realized R {sample.length < 30 && " · Small sample"}
+              </>
+            ) : (
+              "Stress test · Every trade loses 1R"
+            )}
+          </p>
           <svg
-            viewBox="0 0 600 164"
-            aria-label="Simulated balance paths and initial loss floor"
+            viewBox="0 0 480 180"
+            width="100%"
             role="img"
+            aria-label="Percentage of scenarios still above the loss floor after each trade"
           >
-            <path
-              d={
-                "M8 " +
-                (8 + (148 * (high - (start - limit))) / (high - low)) +
-                "h584"
-              }
-              stroke="#cf4357"
-              strokeDasharray="5 4"
-            />
-            {result.paths.map((p, i) => (
+            {[0, 25, 50, 75, 100].map((y) => (
+              <g key={y}>
+                <text x="38" textAnchor="end" y={152 - y * 1.36}>
+                  {y}%
+                </text>
+                <path d={"M45 " + (148 - y * 1.36) + "h420"} stroke="#e3eaef" />
+              </g>
+            ))}
+            {Array.from({ length: Math.min(+steps, 4) + 1 }, (_, i) =>
+              Math.round((i * steps) / Math.min(+steps, 4)),
+            ).map((n) => (
+              <text
+                key={n}
+                x={45 + (420 * n) / steps}
+                y="170"
+                textAnchor="middle"
+              >
+                {n}
+              </text>
+            ))}
+            {[0, 2, 1].map((i) => (
               <polyline
                 key={i}
                 fill="none"
-                stroke="#00876f"
-                opacity={0.5}
-                strokeWidth="1.6"
-                points={p
-                  .map(
-                    (val, j) =>
-                      8 +
-                      (584 * j) / steps +
-                      "," +
-                      (8 + (148 * (high - val)) / (high - low)),
-                  )
-                  .join(" ")}
+                stroke={colors[i]}
+                strokeWidth={i === 1 ? 3 : 2}
+                strokeDasharray={i === 0 ? "6 3" : i === 2 ? "2 3" : undefined}
+                points={results[i]!.survival.map(
+                  (n, j) => 45 + (j * 420) / steps + "," + (148 - n * 1.36),
+                ).join(" ")}
               />
             ))}
           </svg>
-          {source === "history" ? (
-            <>
-              <p>
-                {result.breached} of 1,000 paths touched the floor. Chart shows
-                18 examples. Each trade draws independently from {sample.length}{" "}
-                of {done.length} filtered closed trades with realized R.{" "}
-                {sample.length < 30 ? "Small sample." : ""}
-              </p>
-              <button onClick={() => S({ ...v, seed: v.seed + 1 })}>
-                Run new sample
-              </button>
-            </>
-          ) : (
-            <p>
-              At −1R each, the floor is reached on loss{" "}
-              {Math.ceil(+limit / +risk)}.
-            </p>
-          )}
-        </>
+          <div className="compare9">
+            <div>
+              <span>Risk / trade</span>
+              <span>Survival</span>
+              <span>Median end</span>
+              <span>Losses to floor</span>
+            </div>
+            {results.map((r, i) => (
+              <div key={i} className={i === 1 ? "base9" : ""}>
+                <strong style={{ color: colors[i] }}>
+                  {["½×", "1×", "2×"][i]} {dollars(risks[i])}
+                </strong>
+                <b>{((1000 - r!.breached) / 10).toFixed(1)}%</b>
+                <span>{dollars(r!.median)}</span>
+                <span>{Math.ceil(limit / risks[i] - 1e-10)}</span>
+              </div>
+            ))}
+          </div>
+          <p>
+            At {dollars(+risk)} risk,{" "}
+            {source === "history"
+              ? result.breached + " of 1,000 scenarios hit the limit"
+              : result.breached
+                ? "the limit was reached"
+                : "the balance stayed above the floor"}
+            . Initial floor {dollars(start - limit)}.
+          </p>
+          <details className="detail9">
+            <summary>How to read these results</summary>
+            <div>
+              Survival means staying above the floor through the selected
+              trades. Losses to floor counts consecutive −1R losses from the
+              start. Median balances include stopped paths. At normal risk, the
+              95th percentile drawdown is {dollars(result.dd)}.{" "}
+              {source === "history" &&
+                "All sizes use identical independent draws from the filtered trade history. Selecting an account only prefills the balance and limits."}{" "}
+              Trailing floors rise with closing highs. Daily limits, floating
+              losses, gaps and firm-specific locks are excluded. This is a
+              scenario test, not a forecast.
+            </div>
+          </details>
+        </div>
       ) : (
         <p role="alert">
           {source === "history" && !sample.length
             ? "No realized R in this selection. Try consecutive losses or add a trade with a stop."
-            : "Enter positive amounts, room no greater than balance and 1–500 whole trades."}
+            : "Enter positive amounts, loss room up to the balance and 1–500 whole trades."}
         </p>
       )}
-      <small>
-        Illustrative scenarios only. The red line is the initial floor. Trailing
-        mode moves it up after new closing highs. Paths stop on a breach. Daily
-        limits, floating losses, gaps and firm-specific locks are excluded.
-      </small>
     </div>
   );
 }
