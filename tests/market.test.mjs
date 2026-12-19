@@ -53,3 +53,43 @@ test("gold at 2000 with a 1970 stop displays raw volume even below minimum",()=>
  assert.equal(plan({...screenshot,sl:""}).raw,null)
  assert.equal(plan({...screenshot,fee:0}).shortfall,5)
 })
+
+const {ranked,sorted,newsValue,tradeValue}=await import("../app/grouping.ts")
+test("check a specific size, fee basis, targets and volume bounds",()=>{
+ const p=plan({...gold,check:.04,tp:3010,fee:3.5,feeMode:"Per side"})
+ assert.equal(p.fee,7)
+ assert.equal(p.lots,.03)
+ assert.equal(p.reward,29.79)
+ assert.equal(p.nextRisk,20.28)
+ assert.equal(p.checkRisk,20.28)
+ assert.equal(p.checkValid,true)
+ assert.equal(plan({...gold,check:.035}).checkValid,false)
+ assert.equal(plan({...gold,tp:2990}).reward,null)
+ assert.equal(plan({...gold,max:.025}).nextRisk,null)
+ assert.equal(plan({...gold,max:.025}).lots,.02)
+ assert.equal(plan({...gold,step:.000000001}).lots,0)
+ assert.equal(plan({...gold,sl:""}).gap,0)
+ const j=plan({...gold,...spec("USDJPY"),direction:"Short",entry:150,sl:151,tp:149,cash:100})
+ assert.equal(j.lots,.15)
+ assert.equal(j.reward,+(15000/149).toFixed(10))
+})
+test("strategy groups use entry date and only measured outcomes",()=>{
+ const a={date:"2026-12-15",entryDate:"2026-12-14",time:"09:12",symbol:"xauusd",strategy:"Breakout",net:35,r:2,result:"Win"}
+ const rows=[a,{...a,net:-10,time:"09:59",result:"Loss",r:null},{...a,net:2,time:"",r:null},{...a,net:"",r:null},{...a,result:"Open"}]
+ const g=ranked(rows,"Instrument × weekday × hour","net")[0]
+ assert.equal(g.label,"XAUUSD · Monday · 09:00–09:59")
+ assert.equal(g.count,2)
+ assert.equal(g.sum,25)
+ assert.equal(g.rate,50)
+ assert.equal(ranked(rows,"Strategy × instrument","net")[0].sum,27)
+ assert.equal(ranked(rows,"Instrument","r")[0].count,1)
+})
+test("numeric sorts handle event scales, dates, severity and blanks",()=>{
+ const list=[{at:5,impact:"Low",forecast:"—"},{at:2,impact:"High",forecast:"2M"},{at:8,impact:"Medium",forecast:"900K"}]
+ const order=(key,desc)=>sorted(list,{key,desc},newsValue).map(x=>x.at)
+ assert.deepEqual(order("Forecast",true),[2,8,5])
+ assert.deepEqual(order("Forecast",false),[8,2,5])
+ assert.deepEqual(order("Impact",true),[2,8,5])
+ assert.deepEqual(order("Time (IST)",false),[2,5,8])
+ assert.equal(tradeValue({net:"-10"},"Net $"),-10)
+})

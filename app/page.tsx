@@ -5,6 +5,9 @@ import {extras,validateExtras} from "./analysis";
 import { useEffect, useState, useRef, useMemo } from "react";
 import {Bin,Streak,Report10} from "./Safeguards";
 import {records} from "./records";
+import {SortHeading} from "./SortHeading";
+import {sorted,tradeValue} from "./grouping";
+import {ProfitSummary} from "./ProfitSummary";
 import { Gate, Profile } from "./Access";
 import LotCalculator from "./Calculator";
 import { Install, Simulator, Weekly, Goals, Replay } from "./Practice";
@@ -605,6 +608,7 @@ export default function App() {
   );
 }
 function Workspace({ user, setUser }: any) {
+  const [tableSort,sortTable]=useState({key:"Date",desc:true});
   const visitor = user.role === "visitor";
   const journal = !visitor || user.access.includes("journal"),
     firms = !visitor || user.access.includes("prop");
@@ -1140,6 +1144,7 @@ function Workspace({ user, setUser }: any) {
             </div>
             {!visitor && dash && !status && !privacy && (
               <div className="actions5 report7">
+                <button onClick={()=>U("Profit summary")}>Profit summary</button>
                 <button onClick={()=>U("Performance report")}>Performance report</button>
                 <button onClick={() => U("Risk simulator")}>
                   Risk simulator
@@ -1407,6 +1412,7 @@ function Workspace({ user, setUser }: any) {
                 )}
                 {page === "Review" ? (
                   <>
+                    {!privacy&&<ProfitSummary rows={done} demo={demo} filtered={!!active||period!=="All time"}/>}
                     <Compare done={done} privacy={privacy} />
                     <Weekly done={done} privacy={privacy} />
                     {!privacy&&<Insights done={done} open={(t:Trade)=>A(pool.find(x=>x.id===t.id)||null)} />}
@@ -1566,14 +1572,12 @@ function Workspace({ user, setUser }: any) {
                               "Return",
                               "",
                             ].map((k) => (
-                              <th key={k}>{k}</th>
+                              k?<SortHeading key={k} name={k} sort={tableSort} set={sortTable} numeric={["Net $","Return","R:R","Lots","Entry","SL","TP"].includes(k)}/>:<th key="more"/>
                             ))}
                           </tr>
                         </thead>
                         <tbody>
-                          {rows
-                            .slice()
-                            .reverse()
+                          {sorted(dash?rows.slice(-5):rows,tableSort,(t,k)=>tradeValue(t,k,accountLabel))
                             .slice(0, dash ? 5 : printing ? undefined : visibleRows)
                             .map((t) => (
                               <tr
@@ -1585,7 +1589,7 @@ function Workspace({ user, setUser }: any) {
                                 onClick={() => A(t)}
                               >
                                 <td>
-                                  {fmt(t.date)}, {t.date.slice(0, 4)}{" "}
+                                  {fmt(t.date)}, {t.date.slice(0, 4)}{" "}{t.time&&<small className="timestamp13">{t.time}</small>}
                                   {t.image || t.link ? <Paperclip /> : null}
                                 </td>
                                 <td>
@@ -1675,7 +1679,7 @@ function Workspace({ user, setUser }: any) {
       </main>
       {tool && !visitor && (
         <Modal title={tool} close={() => U("")}>
-          {tool==="Performance report"?<Report10 name={user.name} summary={records(done)} scope={(demo?"Sample data":"Journal")+(active||period!=="All time"?" · Filtered":" · All journals")+(done.length?" · "+done[0].date+" to "+done[done.length-1].date:"")}/>:tool==="Recycle bin"?<Bin name={user.name} save={persist} label={accountLabel}/>:tool === "Risk simulator" ? (
+          {tool==="Profit summary"?<ProfitSummary compact rows={done} demo={demo} filtered={!!active||period!=="All time"}/>:tool==="Performance report"?<Report10 name={user.name} summary={records(done)} scope={(demo?"Sample data":"Journal")+(active||period!=="All time"?" · Filtered":" · All journals")+(done.length?" · "+done[0].date+" to "+done[done.length-1].date:"")}/>:tool==="Recycle bin"?<Bin name={user.name} save={persist} label={accountLabel}/>:tool === "Risk simulator" ? (
             <Simulator
               accounts={demo ? [] : accounts}
               label={accountLabel}

@@ -1,9 +1,12 @@
 "use client"
 import {useEffect,useState} from "react"
 import {events,istDay,istTime,type EventRow} from "./calendar"
+import {sorted,newsValue} from "./grouping"
+import {SortHeading} from "./SortHeading"
 const url="https://www.forexfactory.com/calendar"
 export default function News(){
  const [rows,set]=useState<EventRow[]>([]),[now,N]=useState(Date.now()),[msg,M]=useState(""),[loading,L]=useState(false),[currency,C]=useState(""),[impact,I]=useState(""),[day,D]=useState("Upcoming"),[local,A]=useState(false)
+ const [sort,sortBy]=useState({key:"Time (IST)",desc:false})
  const today=istDay(now)
  async function refresh(){
   L(true)
@@ -28,8 +31,8 @@ export default function News(){
  <div className="actions5">{choices("Period",day,D,["Upcoming","Today","Tomorrow","Full week"])}{choices("Currency",currency,C,[...new Set(rows.map(x=>x.currency))].sort(),"All currencies")}{choices("Impact",impact,I,[...new Set(["High","Medium","Low","Holiday",...rows.map(x=>x.impact)])],"All impacts")}</div>
  {next&&day==="Upcoming"&&<div className="notice"><b>Next · {next.currency} · {next.title}</b> · {istDay(next.at)} at {istTime(next.at)} IST</div>}
  <small role="status">{msg}</small>
- {shown.length?<div className="scroll"><table><thead><tr>{["Time (IST)","Currency","Impact","Event","Forecast","Previous"].map(k=><th key={k}>{k}</th>)}</tr></thead>
- <tbody>{shown.map((e,i)=><tr key={e.at+"-"+i}><td><b>{istTime(e.at)}</b><small>{new Date(e.at).toLocaleDateString("en-GB",{timeZone:"Asia/Kolkata",day:"numeric",month:"short",weekday:"short"})}</small></td><td>{e.currency}</td><td><span className="impact11" data-impact={e.impact}>{e.impact}</span></td><td>{e.title}</td><td>{e.forecast||"—"}</td><td>{e.previous||"—"}</td></tr>)}</tbody></table></div>:!loading&&<p>{rows.length?"No matching releases in the loaded week. Try Full week or check the next calendar.":"Open Forex Factory or import its weekly JSON export below."}</p>}
+ {shown.length?<div className="scroll"><table><thead><tr>{["Time (IST)","Currency","Impact","Event","Forecast","Previous"].map(k=><SortHeading key={k} name={k} sort={sort} set={sortBy} numeric={k==="Impact"}/>)}</tr></thead>
+ <tbody>{sorted(shown,sort,newsValue).map((e,i)=><tr key={e.at+"-"+i}><td><b>{istTime(e.at)}</b><small>{new Date(e.at).toLocaleDateString("en-GB",{timeZone:"Asia/Kolkata",day:"numeric",month:"short",weekday:"short"})}</small></td><td>{e.currency}</td><td><span className="impact11" data-impact={e.impact}>{e.impact}</span></td><td>{e.title}</td><td>{e.forecast||"—"}</td><td>{e.previous||"—"}</td></tr>)}</tbody></table></div>:!loading&&<p>{rows.length?"No matching releases in the loaded week. Try Full week or check the next calendar.":"Open Forex Factory or import its weekly JSON export below."}</p>}
  <details className="detail9"><summary>Calendar source &amp; import</summary>
  <p>Weekly calendar, refreshed hourly while open. Confirm timing and your firm’s news rules before placing orders. Holiday and tentative times can be placeholders.</p>
  <a href="https://nfs.faireconomy.media/ff_calendar_thisweek.json" target="_blank" rel="noreferrer">Weekly JSON ↗</a>
