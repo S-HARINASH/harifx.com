@@ -119,6 +119,7 @@ function Report({ a }: any) {
 }
 export default function Props({
   visitor,
+  removed=[],
   accounts,
   payouts,
   trades,
@@ -163,6 +164,18 @@ export default function Props({
     S(false);
     A(v);
   };
+  async function moveAccount(record:Trade,action:"restore"|"remove"){
+    if(visitor||busy||scan)return
+    E("");B(true)
+    const fd=new FormData()
+    fd.set("accountAction",action)
+    fd.set("trade",JSON.stringify({id:record.id,kind:"account",revision:record.revision}))
+    try{
+      await save(fd,false)
+      F("All firms");Q("All accounts");H(null);open(null)
+    }catch(err:any){E(err.message||"Account change failed. Try again.")}
+    finally{B(false)}
+  }
   const update = (v: Trade) => A((old) => (old ? { ...old, ...v } : null));
   const put = (k: string, v: any) =>
     update({
@@ -438,6 +451,15 @@ export default function Props({
               </button>
             ))}
           </div>
+          {view==="Accounts"&&!visitor&&removed.length>0&&<details className="detail9 bin14">
+            <summary>Deleted accounts ({removed.length})</summary>
+            <p>Restoring an account brings back its phases, trades, payouts and proof.</p>
+            {removed.map((x:Trade)=><div className="between item" key={x.id}>
+              <div><b>{accountName(x)}</b><small>{x.stage} · {money(x.capital)} · Deleted {new Date(x.removedAt).toLocaleDateString()}</small></div>
+              <button disabled={busy} onClick={()=>moveAccount(x,"restore")}>Restore account</button>
+            </div>)}
+            {!a&&error&&<strong role="alert">{error}</strong>}
+          </details>}
           {view==="News"&&<News/>}
           {view === "Accounts" &&
             (!visible.length ? (
@@ -809,7 +831,21 @@ export default function Props({
           )}
         </>
       )}
-      {a && (
+      {a&&del&&a.kind==="account" ? (
+        <Modal key="delete-account" title="Delete account?" close={()=>{if(!busy){D(false);E("")}}}>
+          <div className="bin14">
+            <h3>{accountName(a)}</h3>
+            <p>{a.stage} · {money(a.capital)} · {a.plan}</p>
+            <div className="report">{[[trades,"Trades"],[payouts,"Payouts"],[certificates,"Certificates"],[proofs,"Phase proofs"]].map(([items,title])=>
+              <div key={title} className="between"><span>{title}</span><b>{items.filter((x:Trade)=>x.account===a.id).length}</b></div>)}</div>
+            <p>This removes the account and its linked records from Harifx reports and visitor views. Restore them under Prop firms → Accounts → Deleted accounts.</p>
+            <small>Your actual trading account at the firm stays open. Unsaved edits will be discarded.</small>
+            {error&&<strong role="alert">{error}</strong>}
+          </div>
+          <footer><button disabled={busy} onClick={()=>{D(false);E("")}}>Keep account</button>
+            <button className="danger" disabled={busy} onClick={()=>moveAccount(a,"remove")}>{busy?"Deleting…":"Delete account"}</button></footer>
+        </Modal>
+      ) : a && (
         <Modal
           title={(a.id ? "Manage " : "Add ") + a.kind}
           close={() => !busy && !scan && open(null)}
@@ -837,15 +873,6 @@ export default function Props({
               if (!del && scan) return;
               if (!del && a.kind === "payout" && !(a.amount > 0))
                 return E("Enter the amount received.");
-              if (
-                del &&
-                a.kind === "account" &&
-                (payouts.some((p: Trade) => p.account === a.id) ||
-                  trades.some((t: Trade) => t.account === a.id))
-              )
-                return E(
-                  "This account has linked trades or payouts. Set its status to Archived to retain its records.",
-                );
               const fd = new FormData(e.currentTarget);
               if (error.startsWith("Possible duplicate."))
                 fd.set("confirmedDuplicate", "yes");
@@ -1288,7 +1315,7 @@ export default function Props({
                   type="button"
                   disabled={busy || scan}
                   className="red"
-                  onClick={() => D(!del)}
+                  onClick={() => {E("");D(!del)}}
                 >
                   {del ? "Keep" : "Delete"}
                 </button>

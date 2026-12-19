@@ -1,3 +1,4 @@
+import {accountLists} from "./accountBin";
 import {records} from "./records";
 export const sections = {
   journal: "Dashboard, journal and reviews",
@@ -14,6 +15,7 @@ export function expires(p:any):number{
 }
 export function permitted(p: any, rows: any[]) {
   if (p.role !== "visitor") return rows;
+  rows=accountLists(rows).active;
   if(grants(p).includes("portfolio"))return [records(rows)];
   const access = grants(p),
     proof = access.includes("proof"),

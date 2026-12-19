@@ -1,3 +1,4 @@
+import {changeAccountState} from "../accountBin";
 import {market} from "../markets";
 import {changeForAccount,present,validDay,validateExtras} from "../analysis";
 import {validImage,validRecord} from "../validation";
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
     )
       return new Response(null, { status: 404 });
     const matches = await env
-      .DB!.prepare("SELECT data FROM trades WHERE owner=? AND instr(data,?)>0")
+      .DB!.prepare("SELECT data FROM trades WHERE owner=? AND (instr(data,?)>0 OR (json_extract(data,'$.kind')='account' AND json_extract(data,'$.removedAt') IS NOT NULL))")
       .bind(user.id, JSON.stringify(key))
       .all<{ data: string }>();
     const records = permitted(
@@ -106,6 +107,18 @@ export async function POST(request: Request) {
   if(del&&!old)return bad()
   const conflict=()=>new Response("Journal changed elsewhere. Refresh before saving again.",{status:409});
   if(old && (old.revision??0)!==(t.revision??0))return conflict();
+  if(form.has("accountAction")){
+    if(!old||del||restore)return bad("Select an existing account.")
+    const next=changeAccountState(old,String(form.get("accountAction")))
+    if(!next)return conflict()
+    const storedRow=stored.find(r=>r.id===id)!
+    const result=await db.prepare("UPDATE trades SET data=? WHERE id=? AND owner=? AND data=?")
+      .bind(JSON.stringify(next),id,user.id,storedRow.data).run()
+    if(result.meta.changes!==1)return conflict()
+    return Response.json({id,updated:[next]})
+  }
+  if(old?.removedAt||t.removedAt||rows.some(x=>x.kind==="account"&&x.removedAt&&(x.id===old?.account||x.id===t.account)))
+    return bad("Restore the deleted account before editing its records.")
   if(!del && !validRecord(t))return bad("Check the record's dates, prices and amounts.");
   if(!del && trade(t) && t.account && t.account!=="personal" && !rows.some(a=>a.kind==="account"&&a.id===t.account))return bad("Choose an existing account.");
   if(!del && trade(t) && validateExtras(t))return bad(validateExtras(t));

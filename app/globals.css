@@ -76,3 +76,7 @@ dialog:has(.sim9){width:min(940px,96vw)}.sim9{display:grid;grid-template-columns
 @media(max-width:850px){.controls13{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:610px){.leaders13{grid-template-columns:1fr;gap:6px}.leaders13 button{padding:12px;gap:4px}.leaders13 span{grid-area:1/2/3/3;text-align:right}.controls13 label{font-size:13px}}
 @media print{.summary13 .scroll{overflow:visible;max-height:none}}
+dialog footer button.danger{background:#bc2438;color:#fff;border-color:#bc2438}
+dialog footer button.danger:is(:hover,:focus-visible){background:#96182a;color:white;border-color:#96182a}
+.bin14{margin:16px 0;overflow-wrap:anywhere}.bin14 small{display:block;color:var(--muted);line-height:1.55}.bin14 .between{flex-wrap:wrap;gap:8px}.bin14 [role=alert]{display:block;margin:12px 0;color:#bc2438}
+@media(max-width:480px){dialog:has(.bin14) footer{gap:6px;flex-wrap:wrap}dialog:has(.bin14) footer button{font-size:13px}}

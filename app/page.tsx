@@ -5,6 +5,7 @@ import {extras,validateExtras} from "./analysis";
 import { useEffect, useState, useRef, useMemo } from "react";
 import {Bin,Streak,Report10} from "./Safeguards";
 import {records} from "./records";
+import {accountLists} from "./accountBin";
 import {SortHeading} from "./SortHeading";
 import {sorted,tradeValue} from "./grouping";
 import {ProfitSummary} from "./ProfitSummary";
@@ -615,7 +616,7 @@ function Workspace({ user, setUser }: any) {
   const [tool, U] = useState(""),
     [privacy, Z] = useState(false);
 
-  const [real, setReal] = useState<Trade[]>([]),
+  const [allRecords, setReal] = useState<Trade[]>([]),
     [demo, setDemo] = useState(false),
     [sample, S] = useState<Trade[]>([]),
     [status, L] = useState("Loading…"),
@@ -626,6 +627,7 @@ function Workspace({ user, setUser }: any) {
     [group, G] = useState("Session"),
     [edit, A] = useState<Trade | null>(null),
     [mode, H] = useState("Cumulative R");
+  const {active:real,removed}=useMemo(()=>accountLists(allRecords),[allRecords]);
   const accounts = real.filter((v) => v.kind === "account"),
     payouts = real.filter((v) => v.kind === "payout"),
     certificates = real.filter((v) => v.kind === "certificate"),
@@ -664,6 +666,7 @@ function Workspace({ user, setUser }: any) {
       id: string;
       updated: Trade[];
     };
+    if(fd.has("accountAction"))reset();
     setReal((prev) => [
       ...prev.filter((x) => x.id !== id && !updated.some((t) => t.id === x.id)),
       ...updated,
@@ -1023,6 +1026,7 @@ function Workspace({ user, setUser }: any) {
             </p>
           ) : (
             <Props
+              removed={removed}
               visitor={visitor}
               certificates={certificates}
               proofs={real.filter((x) => x.kind === "proof")}

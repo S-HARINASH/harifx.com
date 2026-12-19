@@ -97,3 +97,21 @@ test("atomic guard rolls back stale writes",()=>{
   assert.throws(()=>guard.run("g","u","u","a","old"),/NOT NULL/);
   db.exec("ROLLBACK");assert.equal(db.prepare("SELECT count(*) n FROM trades").get().n,1);db.close();
 });
+
+test("account deletion hides all linked activity and restores funded history intact",async()=>{
+  const {accountLists,changeAccountState}=await import("../app/accountBin.ts")
+  const a={id:"a",kind:"account",stage:"Funded",history:[{stage:"Phase 1",profit:160}],revision:"v1"}
+  const related=["trade","payout","certificate","proof"].map(kind=>({kind,id:kind,account:"a",image:"test"}))
+  const other=[{kind:"account",id:"b"},{account:"b",id:"t2"}]
+  const removed=changeAccountState(a,"remove")
+  const rows=[removed,...related,...other]
+  assert.deepEqual(accountLists(rows).active,other)
+  assert.deepEqual(accountLists(rows).removed,[removed])
+  assert.deepEqual(permitted({role:"visitor"},rows),other)
+  assert.equal(changeAccountState(removed,"remove"),null)
+  assert.equal(changeAccountState(related[0],"remove"),null)
+  const restored=changeAccountState(removed,"restore")
+  assert.deepEqual(restored.history,a.history)
+  assert.notEqual(restored.revision,a.revision)
+  assert.deepEqual(accountLists([restored,...related,...other]).active,[restored,...related,...other])
+})
