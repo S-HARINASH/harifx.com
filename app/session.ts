@@ -124,8 +124,12 @@ export async function change(r: Request) {
     .bind(await digest(token(r)), Date.now());
   async function start(p: any, role = "main") {
     const key = crypto.randomUUID() + crypto.randomUUID();
+    const ua=r.headers.get("user-agent")||""
+    const device=(/Edg/.test(ua)?"Edge":/Firefox/.test(ua)?"Firefox":/Chrome|CriOS/.test(ua)?"Chrome":/Safari/.test(ua)?"Safari":"Browser")+" · "+(/Android/.test(ua)?"Android":/iPhone|iPad/.test(ua)?"iOS":/Windows/.test(ua)?"Windows":/Mac/.test(ua)?"Mac":/Linux/.test(ua)?"Linux":"Other")
     await db.batch([
       revoke,
+      db.prepare("DELETE FROM login_history WHERE uid=? AND started<?").bind(p.id,Date.now()-30*86400000),
+      db.prepare("INSERT INTO login_history(id,uid,ref,role,device,started) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),p.id,await digest(key),role,device,Date.now()),
       db
         .prepare(
           "INSERT INTO logins (token,uid,role,epoch,expires) VALUES (?,?,?,?,?)",
@@ -133,6 +137,18 @@ export async function change(r: Request) {
         .bind(await digest(key), p.id, role, p.epoch, Date.now() + 28800000),
     ]);
     return reply({ profile: info({ ...p, role }) }, 200, key);
+  }
+  if(action==="sessions"||action==="endSession"){
+    const user=await current(r)
+    if(!user||user.role==="visitor"||user.name!==name)return error("Owner access required.",403)
+    const ref=await digest(token(r))
+    if(action==="endSession"){
+      if(typeof body.id!=="string")return error("Choose a session.")
+      const sql=body.id==="others"?"":" AND token IN (SELECT ref FROM login_history WHERE id=? AND uid=?)"
+      await db.prepare("DELETE FROM logins WHERE uid=? AND token<>?"+sql).bind(user.id,ref,...(body.id==="others"?[]:[body.id,user.id])).run()
+    }
+    const list=await db.prepare("SELECT h.id,h.role,h.started,h.device,h.ref=? AS here, s.token IS NOT NULL AS active FROM login_history h LEFT JOIN logins s ON s.token=h.ref AND h.uid=s.uid AND s.epoch=? AND s.expires>? WHERE h.uid=? AND h.started>=? ORDER BY h.started DESC LIMIT 100").bind(ref,user.epoch,Date.now(),user.id,Date.now()-30*86400000).all()
+    return reply({sessions:list.results})
   }
   if (action === "logout") {
     await revoke.run();
@@ -244,8 +260,8 @@ export async function change(r: Request) {
   const access = body.access ?? grants(profile);
   if (
     !Array.isArray(access) ||
-    access.some((k: string) => !Object.hasOwn(sections, k)) ||
-    (share && !access.some((k: string) => k === "journal" || k === "prop"))
+    access.some((k: string) => k!=="portfolio" && !Object.hasOwn(sections, k)) ||
+    (access.includes("portfolio") && access.length!==1) || (share && !access.includes("portfolio") && !access.some((k: string) => k === "journal" || k === "prop"))
   )
     return error("Choose at least one section to share.");
   const permissions = JSON.stringify(access),
@@ -266,3 +282,4 @@ export async function change(r: Request) {
     epoch: profile.epoch + 1,
   });
 }
+

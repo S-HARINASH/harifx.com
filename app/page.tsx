@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
+import {Bin,Reminder,Streak,Report10} from "./Safeguards";
+import {records} from "./records";
 import { Gate, Profile } from "./Access";
 import LotCalculator from "./Calculator";
 import { Install, Simulator, Weekly, Goals, Replay } from "./Practice";
@@ -527,7 +529,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
               disabled={busy || scanning}
               className={del ? "danger" : "primary"}
             >
-              {busy ? "Saving…" : del ? "Confirm deletion" : "Save trade"}
+              {busy ? "Saving…" : del ? "Move to recycle bin" : "Save trade"}
             </button>
           </footer>
         )}
@@ -580,7 +582,7 @@ export default function App() {
     <Gate>
       {(user: Trade, setUser: any) => (
         <Workspace
-          key={user.name + ":" + user.role}
+          key={user.name + ":" + user.role+":"+user.access.join()}
           user={user}
           setUser={setUser}
         />
@@ -857,6 +859,7 @@ function Workspace({ user, setUser }: any) {
       </div>
     </section>
   );
+  if(visitor&&user.access.includes("portfolio"))return <main className="wrap portfolio10"><div className="between"><b>Read-only portfolio</b><Profile user={user} setUser={setUser} Modal={Modal}/></div>{status?<p>{status}</p>:real[0]?.kind==="summary"?<Report10 summary={real[0]} name={user.name} scope="All journals · All time" guest/>:<p>Sign in again to see this portfolio.</p>}</main>
   return (
     <>
       <header>
@@ -1097,6 +1100,7 @@ function Workspace({ user, setUser }: any) {
             </div>
             {!visitor && dash && !status && !privacy && (
               <div className="actions5 report7">
+                <button onClick={()=>U("Performance report")}>Performance report</button>
                 <button onClick={() => U("Risk simulator")}>
                   Risk simulator
                 </button>
@@ -1130,9 +1134,12 @@ function Workspace({ user, setUser }: any) {
                 <button onClick={() => U("Import & backup")}>
                   Import & backup
                 </button>
+                {!demo&&!privacy&&<button onClick={()=>U("Recycle bin")}>Recycle bin</button>}
                 <button onClick={() => window.print()}>Save PDF</button>
               </div>
             )}
+            {dash&&!privacy&&!status&&<Streak data={done}/>}
+            {dash&&!privacy&&!status&&!visitor&&!demo&&!!real.length&&<Reminder name={user.name} open={()=>U("Import & backup")}/>}
             {dash &&
               !privacy &&
               !visitor &&
@@ -1628,7 +1635,7 @@ function Workspace({ user, setUser }: any) {
       </main>
       {tool && !visitor && (
         <Modal title={tool} close={() => U("")}>
-          {tool === "Risk simulator" ? (
+          {tool==="Performance report"?<Report10 name={user.name} summary={records(done)} scope={(demo?"Sample data":"Journal")+(active||period!=="All time"?" · Filtered":" · All journals")+(done.length?" · "+done[0].date+" to "+done[done.length-1].date:"")}/>:tool==="Recycle bin"?<Bin name={user.name} save={persist} label={accountLabel}/>:tool === "Risk simulator" ? (
             <Simulator
               accounts={demo ? [] : accounts}
               label={accountLabel}

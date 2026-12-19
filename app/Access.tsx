@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   ChartNoAxesCombined,
 } from "lucide-react";
+import { Sessions } from "./Safeguards";
 import { sections } from "./permissions";
 import type { Trade } from "./model";
 async function keyOf(password: string, name: string) {
@@ -151,7 +152,7 @@ export function Gate({ children }: any) {
         .catch(() => set({ failed: true }));
     }
     sync();
-    if (new URLSearchParams(location.search).has("visit")) M("visitor");
+    if (new URLSearchParams(location.search).has("visit")) M("visitor");else if(new URLSearchParams(location.search).has("register"))M("register");
     const listener = (e: StorageEvent) => {
       if (e.key === "hfx-change") location.reload();
     };
@@ -424,6 +425,7 @@ export function Profile({ user, setUser, Modal }: any) {
                 </p>
               </div>
             </div>
+            {!guest&&!codes.length&&<Sessions name={user.name}/>}
             {!guest &&
               (codes.length ? (
                 <Codes codes={codes} name={user.name} done={() => C([])} />
@@ -602,11 +604,13 @@ export function Profile({ user, setUser, Modal }: any) {
                               your password. Visitors can copy anything you
                               share.
                             </p>
+                            <label className="check"><input type="checkbox" name="access" value="portfolio" defaultChecked={user.sharing&&user.access.includes("portfolio")} onChange={e=>{if(e.target.checked)e.target.form?.querySelectorAll<HTMLInputElement>('input[name="access"]').forEach(x=>{if(x!==e.target)x.checked=false})}}/>Portfolio only · all-time results and records, including dollar amounts. No trade details or proof.</label>
                             {Object.entries(sections).map(([k, v]) => (
                               <label className="check" key={k}>
                                 <input
                                   type="checkbox"
                                   name="access"
+                                  onChange={e=>{const box=e.target.form?.querySelector<HTMLInputElement>('input[value="portfolio"]');if(box&&e.target.checked)box.checked=false}}
                                   value={k}
                                   defaultChecked={
                                     user.sharing
@@ -713,3 +717,4 @@ export function Profile({ user, setUser, Modal }: any) {
     </>
   );
 }
+

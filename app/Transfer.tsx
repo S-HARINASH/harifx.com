@@ -221,6 +221,7 @@ export default function Transfer({ real, rows, name, save, csv, reload }: any) {
       JSON.stringify({ name, types, records: real }),
     );
     download(zipSync(files, { level: 0 }), "Harifx-backup.zip");
+    try{localStorage.setItem("backup10:"+name,String(Date.now()));window.dispatchEvent(new Event("backup10"))}catch{}
   }
   async function preview(f: File) {
     D([]);

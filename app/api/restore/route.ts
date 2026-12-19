@@ -56,6 +56,7 @@ export async function POST(req: Request) {
         typeof t.symbol !== "string"))
   )
     return bad();
+  if(await db.prepare("SELECT id FROM deleted_trades WHERE id=?").bind(t.id).first())return Response.json({added:false});
   if (await db.prepare("SELECT id FROM trades WHERE id=?").bind(t.id).first())
     return Response.json({ added: false });
   for (const key of images) {

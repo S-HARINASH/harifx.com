@@ -1,3 +1,4 @@
+import {records} from "./records";
 export const sections = {
   journal: "Dashboard, journal and reviews",
   prop: "Prop accounts, payouts and costs",
@@ -8,6 +9,7 @@ export function grants(p: any): string[] {
 }
 export function permitted(p: any, rows: any[]) {
   if (p.role !== "visitor") return rows;
+  if(grants(p).includes("portfolio"))return [records(rows)];
   const access = grants(p),
     proof = access.includes("proof"),
     prop = access.includes("prop");

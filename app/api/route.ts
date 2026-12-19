@@ -12,6 +12,11 @@ export async function GET(request: Request) {
   const user = await current(request);
   if (!user) return new Response(null, { status: 401 });
   const scope = user.id === "legacy" ? "" : user.id + "/";
+  if(new URL(request.url).searchParams.has("bin")){
+    if(user.role==="visitor")return new Response(null,{status:403})
+    const deleted=await env.DB!.prepare("SELECT id,removed,data FROM deleted_trades WHERE uid=? ORDER BY removed DESC").bind(user.id).all<{id:string,removed:number,data:string}>()
+    return Response.json(deleted.results.map(x=>{const t=JSON.parse(x.data);return {id:x.id,removed:x.removed,symbol:t.symbol,date:t.date,net:t.net,stage:t.stage,account:t.account}}),{headers:{"Cache-Control":"no-store"}})
+  }
   const key = new URL(request.url).searchParams.get("image");
   if (key) {
     if (
@@ -65,8 +70,17 @@ export async function POST(request: Request) {
   )
     return new Response(null, { status: 403 });
   const scope = user.id === "legacy" ? "" : user.id + "/";
-  const form = await request.formData(),
-    t = JSON.parse(String(form.get("trade"))),
+  const form = await request.formData()
+  const restore=String(form.get("restoreId")||""),purge=String(form.get("purgeId")||"")
+  const item=restore||purge?await env.DB!.prepare("SELECT data FROM deleted_trades WHERE id=? AND uid=?").bind(restore||purge,user.id).first<{data:string}>():null
+  if((restore||purge)&&!item)return bad("Trade no longer in the recycle bin.")
+  if(purge&&item){
+    const image=JSON.parse(item.data).image
+    await env.DB!.prepare("DELETE FROM deleted_trades WHERE uid=? AND id=?").bind(user.id,purge).run()
+    if(image&&!await env.DB!.prepare("SELECT id FROM trades WHERE owner=? AND instr(data,?)>0").bind(user.id,JSON.stringify(image)).first())await env.BUCKET!.delete(scope+image).catch(()=>{})
+    return Response.json({id:purge,updated:[]})
+  }
+  const t = JSON.parse(item?.data||String(form.get("trade"))),
     file = form.get("file"),
     del = form.has("delete");
   const db = env.DB!,
@@ -75,7 +89,12 @@ export async function POST(request: Request) {
     await getDb().select().from(trades).where(eq(trades.owner, user.id))
   ).map((r) => JSON.parse(r.data));
   const old = rows.find((v) => v.id === id);
-  if (t.id && (!old || old.kind !== t.kind)) return bad();
+  if(restore&&form.has("personal")){t.account="personal";t.stage=""}
+  if(restore){
+    if(del||old||!trade(t)||t.id!==restore||form.has("file"))return bad("Cannot restore this trade.")
+    if(t.account&&t.account!=="personal"&&!rows.some(x=>x.kind==="account"&&x.id===t.account&&x.stage===t.stage&&x.status==="Active"))return bad("The original phase is closed or unavailable. Restore as a personal copy instead.")
+  }else if(t.id&&(!old||old.kind!==t.kind))return bad()
+  if(del&&!old)return bad()
   if (
     t.kind &&
     ![
@@ -148,7 +167,7 @@ export async function POST(request: Request) {
   )
     return bad("Use a PNG, JPG or WebP image under 8 MB.");
   t.id = id;
-  t.image = upload ? crypto.randomUUID() : (t.image && old?.image) || "";
+  t.image = restore?t.image:upload ? crypto.randomUUID() : (t.image && old?.image) || "";
   const others = rows.filter((x) => x.id !== id);
   if (!del && ["payout", "certificate", "proof"].includes(t.kind)) {
     if (
@@ -314,6 +333,8 @@ export async function POST(request: Request) {
       )
       .bind(v.id, JSON.stringify(v), user.id),
   );
+  if(del&&old&&trade(old))ops.push(db.prepare("INSERT INTO deleted_trades(id,uid,data,removed) VALUES(?,?,?,?)").bind(id,user.id,JSON.stringify(old),Date.now()))
+  if(restore)ops.push(db.prepare("DELETE FROM deleted_trades WHERE uid=? AND id=?").bind(user.id,restore))
   if (del)
     ops.push(
       db.prepare("DELETE FROM trades WHERE id=? AND owner=?").bind(id, user.id),
@@ -321,7 +342,7 @@ export async function POST(request: Request) {
   await db.batch(ops);
   if (
     old?.image &&
-    (del || old.image !== t.image) &&
+    !(del&&trade(old)) && (del || old.image !== t.image) &&
     !(t.kind === "account" && upload)
   )
     await env.BUCKET!.delete(scope + old.image).catch(() => {});

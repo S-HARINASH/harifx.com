@@ -30,3 +30,9 @@ export const limits = sqliteTable("limits", {
   hits: integer("hits").notNull(),
   until: integer("until").notNull(),
 });
+export const deleted = sqliteTable("deleted_trades", {
+ id:text("id").primaryKey(), uid:text("uid").notNull(), data:text("data").notNull(), removed:integer("removed").notNull()
+}, t=>[index("deleted_owner").on(t.uid)])
+export const visits = sqliteTable("login_history", {
+ id:text("id").primaryKey(), uid:text("uid").notNull(), ref:text("ref").notNull(), role:text("role").notNull(), device:text("device").notNull(), started:integer("started").notNull()
+}, t=>[index("history_owner").on(t.uid)])
