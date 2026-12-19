@@ -115,3 +115,27 @@ test("account deletion hides all linked activity and restores funded history int
   assert.notEqual(restored.revision,a.revision)
   assert.deepEqual(accountLists([restored,...related,...other]).active,[restored,...related,...other])
 })
+
+test("CFD templates have official links and separate market results",async()=>{
+  const {findPlans,create}=await import("../app/plans.ts");
+  const firms=["Blue Guardian","BrightFunded","AquaFunded","Goat Funded Trader","Maven Trading","Funded Trading Plus","FundingRock"];
+  const group=findPlans("Forex & CFDs","").filter(p=>firms.includes(p.firm));
+  assert.equal(new Set(group.map(p=>p.firm)).size,7);
+  assert.equal(new Set(group.map(p=>p.firm+p.plan)).size,18);
+  for(const p of group){
+    assert.equal(new URL(p.url).protocol,"https:");
+    assert.ok(p.daily>0&&p.loss>=p.daily);
+    assert.equal(create(p).stage,p.targets.length?"Phase 1":"Funded");
+  }
+  assert.equal(findPlans("Futures","Maven").length,0);
+  assert.equal(findPlans("Forex & CFDs","Tradeify Futures").length,0);
+  assert.equal(findPlans("Forex & CFDs","brightfunded 2 step").length,1);
+});
+test("consistency changes only on promotion to funded",async()=>{
+  const {advance,create,findPlans}=await import("../app/plans.ts");
+  const phase2=advance(create(findPlans("Forex & CFDs","Funded Trading Plus 2-Step")[0]));
+  assert.equal(phase2.consistency,35);
+  const funded=advance(phase2);
+  assert.equal(funded.consistency,50);
+  assert.equal(funded.history[1].consistency,35);
+});

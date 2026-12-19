@@ -22,7 +22,7 @@ import {
   Paperclip,
 } from "lucide-react";
 import { check, cents } from "./logic";
-import { advance, create, plans } from "./plans";
+import { advance, create, plans, findPlans, fundedTerms } from "./plans";
 import { date, type Trade } from "./model";
 import { Scan } from "./Scan";
 const money = (n: any) =>
@@ -138,8 +138,10 @@ export default function Props({
     [filter, F] = useState("All firms"),
     [sel, Q] = useState("All accounts"),
     [lib, L] = useState(false),
+    [market, setMarket] = useState("All markets"),
     [query, search] = useState(""),
     [del, D] = useState(false);
+  const matched = lib ? findPlans(market, query) : [];
   const list: Trade[] = accounts.filter(
     (x: Trade) => filter === "All firms" || name(x) === filter,
   );
@@ -293,7 +295,13 @@ export default function Props({
       {lib ? (
         <section>
           <div className="between rules9">
-            <h2>Rule library</h2>
+            <div>
+              <h2>Rule library</h2>
+              <small>{matched.length} {matched.length === 1 ? "program" : "programs"}</small>
+            </div>
+            <select className="quick" aria-label="Program market" value={market} onChange={e => setMarket(e.target.value)}>
+              {["All markets", "Forex & CFDs", "Futures", "Custom"].map(m => <option key={m}>{m}</option>)}
+            </select>
             <input
               type="search"
               aria-label="Search firm or plan"
@@ -307,14 +315,10 @@ export default function Props({
             issuer’s terms for your purchase date. Existing accounts keep their
             saved rules.
           </p>
-          {!plans.some((p) =>
-            (p.firm + " " + p.plan)
-              .toLowerCase()
-              .includes(query.trim().toLowerCase()),
-          ) && (
+          {!matched.length && (
             <p>
               No matching plan.{" "}
-              <button onClick={() => search("")}>Clear search</button>
+              <button onClick={() => {search(""); setMarket("All markets")}}>Clear filters</button>
             </p>
           )}
           <div className="scroll">
@@ -336,13 +340,7 @@ export default function Props({
                 </tr>
               </thead>
               <tbody>
-                {plans
-                  .filter((p) =>
-                    (p.firm + " " + p.plan)
-                      .toLowerCase()
-                      .includes(query.trim().toLowerCase()),
-                  )
-                  .map((p) => (
+                {matched.map((p) => (
                     <tr key={p.firm + p.plan}>
                       <td>{p.firm}</td>
                       <td>
@@ -998,10 +996,10 @@ export default function Props({
                           base: "",
                           ...(v === "Funded"
                             ? {
-                                daily: a.fundDaily ?? a.daily,
-                                loss: a.fundLoss ?? a.loss,
+                                evaluationTerms: { daily: a.daily, loss: a.loss, min: a.min, consistency: a.consistency },
+                                ...fundedTerms(a),
                               }
-                            : {}),
+                            : a.stage === "Funded" ? a.evaluationTerms ?? {} : {}),
                         }),
                     )
                   )}
@@ -1087,6 +1085,8 @@ export default function Props({
                     "Profitable",
                   ])}
                   {field("consistency", "Consistency % · 0 off")}
+                  {a.stage !== "Funded" && a.fundConsistency != null &&
+                    field("fundConsistency", "Funded consistency %")}
                   {field("split", "Your payout split %")}
                   {choice(
                     "Reward cycle",

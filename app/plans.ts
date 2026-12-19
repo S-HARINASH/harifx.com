@@ -22,6 +22,20 @@ const urls: Record<string, string> = {
     "https://help.fundingpips.com/hc/en-us/articles/47835196271249-2-Step-Flex",
   uc: "https://help.fundingpips.com/hc/en-us/articles/51307058233361-FundingPips-Legacy-Rules",
   fxp: "https://fxify.com/blog/introducing-fxify-2-phase-pro/",
+  bg1: "https://blueguardian.com/faq/articles/18426782-1-step-standard-rules",
+  bg2: "https://blueguardian.com/faq/articles/18426783-2-step-standard-rules",
+  bgN1: "https://blueguardian.com/faq/articles/18426784-1-step-nano-rules",
+  bgN2: "https://blueguardian.com/faq/articles/18426785-2-step-nano-rules",
+  bright1: "https://help.brightfunded.com/en/articles/18450308-what-is-1-step-daily",
+  bright2: "https://help.brightfunded.com/en/articles/18450311-what-is-2-step-bright",
+  aqua1: "https://help.aquafunded.com/en/articles/15281183-1-step-standard",
+  aqua2: "https://help.aquafunded.com/en/articles/15281226-2-step-standard",
+  goat2: "https://help.goatfundedtrader.com/en/articles/13575348-2-step-goat-model",
+  maven: "https://maventrading.com/pricing",
+  ftp2: "https://help.fundedtradingplus.com/2-step-classic-program-information/",
+  ftp1: "https://help.fundedtradingplus.com/1-step-express-program-information/",
+  rock1: "https://help.fundingrock.com/en/articles/15787609-1-step-guide",
+  rock2: "https://help.fundingrock.com/en/articles/15787621-2-step-guide",
 };
 export const plans: Trade[] = [];
 function add(
@@ -321,6 +335,57 @@ add(
   3,
   "Verify payout cycle and account size. Do not apply these terms to Classic or Standard.",
 );
+add("Blue Guardian", "1 Step Standard", "bg1", [9], 6, 4, 3,
+  "Earn at least 0.5% on each qualifying day, including three days per payout cycle. The trailing floor locks at starting balance after a 6% gain. Funded Guardian Shield applies at 2% floating loss. Check split and cycle add-ons.",
+  { mode: "Trailing", dayType: "Profitable", split: 85, cycle: "Biweekly" });
+add("Blue Guardian", "2 Step Standard", "bg2", [8, 4], 8, 4, 3,
+  "Each qualifying day requires 0.5%, including three days per payout cycle. Funded Guardian Shield applies at 2% floating loss. Check split and cycle add-ons.",
+  { dayType: "Profitable", split: 85, cycle: "Biweekly" });
+add("Blue Guardian", "1 Step Nano", "bgN1", [10], 6, 4, 0,
+  "The trailing floor locks at starting balance. The 50% consistency rule applies throughout. Funded withdrawals require five days of at least 0.5% each.",
+  { mode: "Trailing", consistency: 50, split: 85, cycle: "Weekly" });
+add("Blue Guardian", "2 Step Nano", "bgN2", [8, 5], 10, 3, 0,
+  "Funded accounts have a 50% consistency rule and a payout cap of 2% of starting balance per cycle. Check your payout terms.",
+  { fundConsistency: 50, split: 80, cycle: "Biweekly" });
+add("BrightFunded", "1-Step Daily", "bright1", [10], 6, 3, 0,
+  "The floor follows peak live equity until it reaches starting balance. Copy the current floor from your dashboard before assessing loss room.",
+  { mode: "Trailing", cycle: "On demand" });
+add("BrightFunded", "2-Step Bright", "bright2", [8, 5], 8, 4, 3,
+  "Qualifying days require 0.5% net each. Use the higher opening balance or equity for daily loss. Check funded news restrictions. First reward after 14 days from the first funded trade.",
+  { dayType: "Profitable", cycle: "Biweekly" });
+add("AquaFunded", "1 Step Standard", "aqua1", [9], 6, 3, 3,
+  "The floor follows the higher peak balance or equity. Check the daily reset at midnight UTC and enter both current floors.",
+  { mode: "Trailing" });
+add("AquaFunded", "2 Step Standard", "aqua2", [8, 5], 8, 5, 3,
+  "At midnight UTC, subtract 5% of starting capital from the higher balance or equity for the daily floor. Floating losses count.");
+add("Goat Funded Trader", "2 Step GOAT", "goat2", [8, 6], 10, 4, 3,
+  "Check your Goat Guard version and floating loss setting. Payouts require four profitable days for purchases from 25 July 2026, three for earlier purchases.",
+  { dayType: "Profitable" });
+const mavenNote = "Daily reset uses the higher balance or equity at midnight UTC. Check the ten-business-day payout schedule and the 60-second holding rule.";
+add("Maven Trading", "1-Step Challenge", "maven", [8], 5, 3, 0,
+  mavenNote + " Check the news window and current trailing floor.", { mode: "Trailing" });
+add("Maven Trading", "2-Step Challenge", "maven", [8, 5], 8, 4, 3,
+  mavenNote + " Check the news window and qualifying day threshold.", { dayType: "Profitable" });
+add("Maven Trading", "2-Step OMO", "maven", [6, 8], 8, 4, 4,
+  "Check the 180-day window and 2% maximum open risk. Verify the funded 150-second holding rule and 0.5% news profit cap. Daily reset uses the higher balance or equity at midnight UTC.",
+  { dayType: "Profitable" });
+add("Maven Trading", "3-Step Challenge", "maven", [3, 3, 3], 3, 2, 0,
+  mavenNote + " Check the news window before trading.");
+add("Maven Trading", "Instant Funding", "maven", [], 3, 2, 0,
+  mavenNote + " Maximum open risk is 1%. Check the trailing floor before trading.",
+  { mode: "Trailing", consistency: 20 });
+add("Funded Trading Plus", "2-Step Classic", "ftp2", [7, 7], 8, 4, 0,
+  "Consistency changes from 35% during evaluation to 50% when funded. The 3% symbol loss limit combines concurrent positions. Check the previous closing balance at 23:59 server time.",
+  { consistency: 35, fundConsistency: 50 });
+add("Funded Trading Plus", "1-Step Express", "ftp1", [10], 6, 4, 0,
+  "The floor follows peak closed balance until it reaches starting balance. Check inactivity limits and the current daily floor.",
+  { mode: "Trailing" });
+add("FundingRock", "1-Step", "rock1", [10], 6, 3, 0,
+  "Change the target to 8% if purchased. The trailing floor locks at starting balance. Funded consistency is 30%.",
+  { mode: "Trailing", fundConsistency: 30 });
+add("FundingRock", "2-Step", "rock2", [6, 6], 6, 3, 0,
+  "Funded consistency is 30%. Check weekend holding add-ons and first reward eligibility after 14 days.",
+  { fundConsistency: 30 });
 add(
   "Custom",
   "Your agreement",
@@ -350,6 +415,26 @@ export function create(p = plans[0]): Trade {
     soft: !!p.soft,
   };
 }
+export function fundedTerms(a: Trade) {
+  return {
+    min: 0,
+    loss: a.fundLoss ?? a.loss,
+    daily: a.fundDaily ?? a.daily,
+    consistency: a.fundConsistency ?? (a.firm === "Tradeify FX" ? 0 : a.consistency),
+  };
+}
+
+export function findPlans(market: string, query: string) {
+  const normalize = (s: string) => s.toLowerCase().replace(/[\s-]+/g, "");
+  const key = normalize(query);
+  return plans.filter(p => {
+    const group = p.firm === "Custom" ? "Custom" :
+      p.firm === "Tradeify Futures" ? "Futures" : "Forex & CFDs";
+    return (market === "All markets" || market === group) &&
+      normalize(p.firm + p.plan).includes(key);
+  });
+}
+
 export function advance(a: Trade) {
   const next = +a.stage.slice(-1) + 1,
     funded = next > a.targets.length;
@@ -382,14 +467,7 @@ export function advance(a: Trade) {
     dayFloor: "",
     floor: "",
     checked: date(),
-    ...(funded
-      ? {
-          min: 0,
-          loss: a.fundLoss ?? a.loss,
-          daily: a.fundDaily ?? a.daily,
-          consistency: a.firm === "Tradeify FX" ? 0 : a.consistency,
-        }
-      : {}),
+    ...(funded ? fundedTerms(a) : {}),
   };
 }
 
