@@ -134,6 +134,11 @@ export function Gate({ children }: any) {
     [error, E] = useState(""),
     [busy, B] = useState(false);
   useEffect(() => {
+    const install = (e: Event) => {
+      e.preventDefault();
+      (window as any).__installHarifx = e;
+    };
+    window.addEventListener("beforeinstallprompt", install);
     function sync() {
       fetch("/api/profile", { cache: "no-store" })
         .then((r) => r.json() as Promise<Trade>)
@@ -153,6 +158,7 @@ export function Gate({ children }: any) {
     const interval = setInterval(sync, 120000);
     window.addEventListener("storage", listener);
     return () => {
+      window.removeEventListener("beforeinstallprompt", install);
       window.removeEventListener("storage", listener);
       clearInterval(interval);
     };

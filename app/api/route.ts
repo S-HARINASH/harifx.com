@@ -84,6 +84,7 @@ export async function POST(request: Request) {
       "proof",
       "certificate",
       "trade",
+      "goal",
       "strategy",
     ].includes(t.kind)
   )
@@ -94,6 +95,28 @@ export async function POST(request: Request) {
     )
   )
     return bad();
+  if (t.kind === "goal" && !del) {
+    if (
+      !/^\d{4}-(0[1-9]|1[012])$/.test(t.month) ||
+      typeof t.scope !== "string" ||
+      ["profit", "days", "rules"].some(
+        (k) => t[k] != null && (!Number.isFinite(t[k]) || t[k] <= 0),
+      ) ||
+      t.rules > 100 ||
+      t.days > 31
+    )
+      return bad("Check targets.");
+    if (
+      rows.some(
+        (x) =>
+          x.kind === "goal" &&
+          x.month === t.month &&
+          x.scope === t.scope &&
+          x.id !== t.id,
+      )
+    )
+      return bad("Goal already exists. Refresh and edit it.");
+  }
   if (t.kind === "account") {
     t.history = old?.history || [];
     t.proofs = old?.proofs || [];

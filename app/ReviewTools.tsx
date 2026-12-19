@@ -19,6 +19,7 @@ export function Method({ t, set, strategies }: any) {
   const [custom, C] = useState(
     !!t.strategy && !strategies.some((x: Trade) => x.name === t.strategy),
   );
+  const guide = strategies.find((x: Trade) => x.name === t.strategy);
   const rules: string[] = t.rulesList || [],
     ticks: number[] = t.ticks || [];
   return (
@@ -87,6 +88,25 @@ export function Method({ t, set, strategies }: any) {
           />
         </label>
       </div>
+      {guide && !t.id && (
+        <details className="sizer">
+          <summary>View playbook · {guide.name}</summary>
+          <p>{guide.invalid}</p>
+          <p>{guide.exitPlan}</p>
+          {guide.link && (
+            <a target="_blank" rel="noreferrer" href={guide.link}>
+              Example chart
+            </a>
+          )}
+          {guide.image && (
+            <img
+              className="proof8"
+              src={"/api?image=" + guide.image}
+              alt="Playbook setup"
+            />
+          )}
+        </details>
+      )}
       {t.plan && <p className="notice">{t.plan}</p>}
       <details open={!!rules.length} className="sizer">
         <summary>
@@ -134,31 +154,43 @@ export function Method({ t, set, strategies }: any) {
   );
 }
 export function Library({ strategies, save, close }: any) {
+  const [chooser, choose] = useState(0);
   const [item, S] = useState<Trade>({}),
     [err, E] = useState(""),
     [busy, B] = useState(false);
   return (
     <>
       <p>
-        Save your setup, entry rules and checklist. Each trade keeps a copy of
-        the plan used.
+        Define a setup, save a reference chart and reuse your checklist in Log
+        trade.
       </p>
       <div className="subnav">
-        <button onClick={() => S({})}>+ New</button>
+        <button
+          onClick={() => {
+            choose(chooser + 1);
+            S({});
+          }}
+        >
+          + New
+        </button>
         {strategies.map((x: Trade) => (
           <button
             key={x.name}
             className={x.name === item.name ? "active" : ""}
-            onClick={() => S(x)}
+            onClick={() => {
+              choose(chooser + 1);
+              S(x);
+            }}
           >
             {x.name}
           </button>
         ))}
       </div>
       <form
+        key={chooser}
         onSubmit={async (e) => {
           e.preventDefault();
-          const fd = new FormData(),
+          const fd = new FormData(e.currentTarget),
             name = item.name?.trim();
           if (
             !name ||
@@ -213,6 +245,8 @@ export function Library({ strategies, save, close }: any) {
         </div>
         {[
           ["plan", "Strategy notes"],
+          ["invalid", "Invalidation and stop rules"],
+          ["exitPlan", "Exit and profit-taking rules"],
           ["rawRules", "Checklist · one rule per line"],
         ].map(([k, l]) => (
           <label key={k}>
@@ -228,6 +262,46 @@ export function Library({ strategies, save, close }: any) {
             />
           </label>
         ))}
+        <label>
+          Example chart link
+          <input
+            type="url"
+            placeholder="https://…"
+            value={item.link || ""}
+            onChange={(e) => S({ ...item, link: e.target.value })}
+          />
+        </label>
+        {item.link && /^https?:\/\//i.test(item.link) && (
+          <a target="_blank" rel="noreferrer" href={item.link}>
+            View example chart
+          </a>
+        )}
+        <label>
+          Example screenshot · up to 8 MB
+          <input
+            name="file"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+          />
+        </label>
+        {item.image && (
+          <>
+            <a
+              href={"/api?image=" + item.image}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <img
+                className="proof8"
+                alt="Strategy example"
+                src={"/api?image=" + item.image}
+              />
+            </a>
+            <button type="button" onClick={() => S({ ...item, image: "" })}>
+              Remove example
+            </button>
+          </>
+        )}
         {err && <p role="alert">{err}</p>}
         <footer>
           <button disabled={busy} className="primary">

@@ -15,7 +15,8 @@ export function permitted(p: any, rows: any[]) {
     .filter((x) =>
       !x.kind || x.kind === "trade"
         ? access.includes("journal")
-        : x.kind !== "strategy" &&
+        : x.kind !== "goal" &&
+          x.kind !== "strategy" &&
           prop &&
           (proof || !["proof", "certificate"].includes(x.kind)),
     )

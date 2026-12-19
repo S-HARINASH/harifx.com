@@ -20,6 +20,7 @@ export async function POST(req: Request) {
     !uuid.test(t.id) ||
     ![
       "trade",
+      "goal",
       "strategy",
       "payout",
       "account",

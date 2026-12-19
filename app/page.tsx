@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from "react";
 import { Gate, Profile } from "./Access";
 import LotCalculator from "./Calculator";
+import { Install, Simulator, Weekly, Goals, Replay } from "./Practice";
 import { Compare, Monthly } from "./Performance";
 import { Method, Library, Insights } from "./ReviewTools";
 import Transfer from "./Transfer";
@@ -919,6 +920,7 @@ function Workspace({ user, setUser }: any) {
           >
             <Printer />
           </button>
+          <Install Modal={Modal} />
           <Profile user={user} setUser={setUser} Modal={Modal} />
         </div>
       </header>
@@ -943,6 +945,11 @@ function Workspace({ user, setUser }: any) {
                   : "All journals")}{" "}
           · {period}
         </div>
+        {lots && !privacy && (
+          <div className="actions5">
+            <button onClick={() => U("Risk simulator")}>Risk simulator</button>
+          </div>
+        )}
         {lots ? (
           <LotCalculator
             visitor={visitor}
@@ -1088,8 +1095,16 @@ function Workspace({ user, setUser }: any) {
                 </button>
               </div>
             </div>
-            {!visitor && dash && done.length > 0 && (
+            {!visitor && dash && !status && !privacy && (
               <div className="actions5 report7">
+                <button onClick={() => U("Risk simulator")}>
+                  Risk simulator
+                </button>
+                {!demo && (
+                  <button onClick={() => U("Monthly goals")}>
+                    Monthly goals
+                  </button>
+                )}
                 <Monthly
                   Modal={Modal}
                   done={done}
@@ -1101,13 +1116,36 @@ function Workspace({ user, setUser }: any) {
             )}
             {!visitor && page === "Journal" && (
               <div className="actions5">
-                <button onClick={() => U("Strategies")}>Strategies</button>
+                <button onClick={() => U("Strategy playbook")}>
+                  Strategy playbook
+                </button>
+                {!privacy && (
+                  <button
+                    disabled={!done.length}
+                    onClick={() => U("Trade replay")}
+                  >
+                    Trade replay
+                  </button>
+                )}
                 <button onClick={() => U("Import & backup")}>
                   Import & backup
                 </button>
                 <button onClick={() => window.print()}>Save PDF</button>
               </div>
             )}
+            {dash &&
+              !privacy &&
+              !visitor &&
+              !demo &&
+              real.some((x) => x.kind === "goal") && (
+                <Goals
+                  accounts={accounts}
+                  label={accountLabel}
+                  real={real}
+                  save={persist}
+                  trades={trades}
+                />
+              )}
             {status ? (
               <p>
                 {status}{" "}
@@ -1324,6 +1362,7 @@ function Workspace({ user, setUser }: any) {
                 {page === "Review" ? (
                   <>
                     <Compare done={done} privacy={privacy} />
+                    <Weekly done={done} privacy={privacy} />
                     <Insights done={done} />
                     <div className="split review">
                       {["Best-performing conditions", "Repeated mistakes"].map(
@@ -1589,7 +1628,23 @@ function Workspace({ user, setUser }: any) {
       </main>
       {tool && !visitor && (
         <Modal title={tool} close={() => U("")}>
-          {tool === "Strategies" ? (
+          {tool === "Risk simulator" ? (
+            <Simulator
+              accounts={demo ? [] : accounts}
+              label={accountLabel}
+              done={done}
+            />
+          ) : tool === "Monthly goals" ? (
+            <Goals
+              accounts={accounts}
+              label={accountLabel}
+              real={real}
+              save={persist}
+              trades={trades}
+            />
+          ) : tool === "Trade replay" ? (
+            <Replay done={done} />
+          ) : tool === "Strategy playbook" ? (
             <Library
               strategies={strategies}
               save={persist}
