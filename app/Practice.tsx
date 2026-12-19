@@ -324,6 +324,9 @@ export function Replay({ done }: { done: Trade[] }) {
         {t.stop && <p>Stop · {t.stop}</p>}
         {t.target && <p>Target · {t.target}</p>}
       </div>
+      {(t.image||(revealed&&t.exitShot?.image))&&<div className="shots15">
+        {[["Before",t.image],["After",revealed?t.exitShot?.image:null]].map(([label,id])=>id?<a key={label} href={"/api?image="+id} target="_blank" rel="noreferrer"><b>{label}</b><img alt={label+" trade"} src={"/api?image="+id}/></a>:null)}
+      </div>}
       {revealed ? (
         <>
           <Figures
@@ -346,15 +349,6 @@ export function Replay({ done }: { done: Trade[] }) {
           {t.link && (
             <a href={t.link} rel="noreferrer" target="_blank">
               Open chart
-            </a>
-          )}
-          {t.image && (
-            <a href={"/api?image=" + t.image} target="_blank" rel="noreferrer">
-              <img
-                className="proof8"
-                src={"/api?image=" + t.image}
-                alt="Recorded trade proof"
-              />
             </a>
           )}
         </>

@@ -1,5 +1,8 @@
 "use client";
 import {flushSync} from "react-dom";
+import {EdgeView,StopWarning} from "./EdgeView";
+import {VaultView,vault} from "./VaultView";
+import {Showcase} from "./ShowcaseView";
 import {TradeAnalysis} from "./TradeAnalysis";
 import {extras,validateExtras} from "./analysis";
 import { useEffect, useState, useRef, useMemo } from "react";
@@ -159,7 +162,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
             step={type === "number" ? "any" : undefined}
             placeholder={
               k === "actual"
-                ? exitR.toFixed(2)
+                ? exitR?exitR.toFixed(2):"Auto when available"
                 : k === "link"
                   ? "https://…"
                   : type === "number"
@@ -179,6 +182,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
       close={() => !busy && !scanning && close()}
     >
       <form
+        onChange={()=>E("")}
         onSubmit={async (e) => {
           e.preventDefault();
           if (readonly) return;
@@ -189,7 +193,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
             : def && t.actual !== "" && t.actual != null
               ? Number(t.actual)
               : def
-                ? exitR
+                ? exitR||null
                 : 0;
           if (
             !del &&
@@ -198,6 +202,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
             )
           )
             return E("Risk and contract values cannot be negative.");
+          if(!del&&t.manualNet&&result!=="Open"&&(net===""||net==null))return E("Enter the broker net amount or turn off the override.")
           if (!del && !t.symbol.trim()) return E("Enter a symbol.");
           if (
             !del &&
@@ -245,7 +250,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
             !del &&
             linked &&
             !t.link &&
-            !t.image &&
+            !t.image && !t.exitShot?.image && !(fd.get("exitFile") as File)?.size &&
             !(fd.get("file") as File)?.size
           )
             return E("Attach a screenshot or chart link for prop trade proof.");
@@ -277,6 +282,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
               tp: t.tp ? +t.tp : null,
             }),
           );
+          if(err.startsWith("Possible duplicate."))fd.set("confirmedDuplicate","yes")
           if (del) fd.set("delete", "1");
           B(true);
           try {
@@ -454,6 +460,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
               {field("fee", "Fees per lot ($)", "number")}
             </div>
           </details>
+          {linked&&<StopWarning account={accounts.find((a:Trade)=>a.id===t.account)} t={t}/>}
           <TradeAnalysis t={{...t,result}} field={field} put={put}/>
           <Method t={t} set={set} strategies={strategies} />
           <h3>Setup & confirmation</h3>
@@ -500,6 +507,12 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
             {field("lesson", "What did I learn?", "area")}
           </div>
           {field("link", "Chart link", "url")}
+          <details className="sizer"><summary>Replay screenshots · before &amp; after</summary>
+            <p>The main screenshot is shown before the result. Add a closing chart here to compare them after reveal.</p>
+            {!readonly&&<label>After trade · up to 8 MB<input type="file" name="exitFile" accept="image/png,image/jpeg,image/webp"/></label>}
+            {t.exitShot?.image&&<div className="actions5"><a target="_blank" href={"/api?image="+t.exitShot.image}>View closing chart</a>
+              {!readonly&&<button type="button" onClick={()=>set({...t,exitShot:null})}>Remove closing chart</button>}</div>}
+          </details>
         </fieldset>
         {t.link && /^https?:\/\//i.test(t.link) && (
           <a href={t.link} target="_blank" rel="noreferrer">
@@ -542,7 +555,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
               disabled={busy || scanning}
               className={del ? "danger" : "primary"}
             >
-              {busy ? "Saving…" : del ? "Move to recycle bin" : "Save trade"}
+              {busy ? "Saving…" : del ? "Move to recycle bin" : err.startsWith("Possible duplicate.")?"Save separate trade":"Save trade"}
             </button>
           </footer>
         )}
@@ -596,6 +609,13 @@ function breakdown(data: Trade[], key: string) {
 const usd = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 export default function App() {
+  const [token,setToken]=useState<string|null>(null)
+  useEffect(()=>{
+    setToken(new URLSearchParams(location.search).get("portfolio")||"")
+    if("serviceWorker" in navigator && window.top===window.self)navigator.serviceWorker.register("/harifx-sw.js").catch(()=>{})
+  },[])
+  if(token===null)return <main className="wrap"><p>Opening Harifx…</p></main>
+  if(token)return <Showcase token={token}/>
   return (
     <Gate>
       {(user: Trade, setUser: any) => (
@@ -628,6 +648,13 @@ function Workspace({ user, setUser }: any) {
     [edit, A] = useState<Trade | null>(null),
     [mode, H] = useState("Cumulative R");
   const {active:real,removed}=useMemo(()=>accountLists(allRecords),[allRecords]);
+  const [warning,warn]=useState(false)
+  useEffect(()=>{
+    if(visitor||status||!allRecords.length)return
+    let active=true
+    const timer=setTimeout(()=>{vault(user.name,"sync").then(()=>{if(active)warn(false)}).catch(()=>{if(active)warn(true)})},750)
+    return ()=>{active=false;clearTimeout(timer)}
+  },[user.name,allRecords,status,visitor])
   const accounts = real.filter((v) => v.kind === "account"),
     payouts = real.filter((v) => v.kind === "payout"),
     certificates = real.filter((v) => v.kind === "certificate"),
@@ -971,7 +998,9 @@ function Workspace({ user, setUser }: any) {
             <Printer />
           </button>
           <Install Modal={Modal} />
-          <Profile user={user} setUser={setUser} Modal={Modal} />
+          <Profile user={user} setUser={setUser} Modal={Modal}>
+            {!visitor&&!privacy&&!status&&<VaultView name={user.name} warning={warning}><Transfer backups real={allRecords} name={user.name} reload={()=>{load();reset()}}/></VaultView>}
+          </Profile>
         </div>
       </header>
       <main className={"wrap " + (privacy ? "private5" : "")}>
@@ -1180,8 +1209,8 @@ function Workspace({ user, setUser }: any) {
                     Trade replay
                   </button>
                 )}
-                <button onClick={() => U("Import & backup")}>
-                  Import & backup
+                <button onClick={() => U("Import & export")}>
+                  Import & export
                 </button>
                 {!demo&&!privacy&&<button onClick={()=>U("Recycle bin")}>Recycle bin</button>}
                 <button onClick={() => window.print()}>Save PDF</button>
@@ -1417,6 +1446,7 @@ function Workspace({ user, setUser }: any) {
                 {page === "Review" ? (
                   <>
                     {!privacy&&<ProfitSummary rows={done} demo={demo} filtered={!!active||period!=="All time"}/>}
+                    {!privacy&&<EdgeView rows={done}/> }
                     <Compare done={done} privacy={privacy} />
                     <Weekly done={done} privacy={privacy} />
                     {!privacy&&<Insights done={done} open={(t:Trade)=>A(pool.find(x=>x.id===t.id)||null)} />}
@@ -1594,7 +1624,7 @@ function Workspace({ user, setUser }: any) {
                               >
                                 <td>
                                   {fmt(t.date)}, {t.date.slice(0, 4)}{" "}{t.time&&<small className="timestamp13">{t.time}</small>}
-                                  {t.image || t.link ? <Paperclip /> : null}
+                                  {t.image || t.exitShot?.image || t.link ? <Paperclip /> : null}
                                 </td>
                                 <td>
                                   <strong>{t.symbol}</strong>
@@ -1707,6 +1737,7 @@ function Workspace({ user, setUser }: any) {
             />
           ) : (
             <Transfer
+              accounts={accounts}
               rows={rows}
               real={real}
               name={user.name}

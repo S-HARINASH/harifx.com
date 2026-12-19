@@ -811,7 +811,8 @@ export default function Props({
                         Chart link
                       </a>
                     )}
-                    {!t.image && !t.link && <small>Proof missing</small>}
+                    {t.exitShot?.image&&<a target="_blank" rel="noreferrer" href={"/api?image="+t.exitShot.image}>Closing chart</a>}
+                    {!t.image && !t.link && !t.exitShot?.image && <small>Proof missing</small>}
                   </div>
                 ))}
                 {phase.current && phase.x.status === "Active" && (

@@ -80,3 +80,17 @@ dialog footer button.danger{background:#bc2438;color:#fff;border-color:#bc2438}
 dialog footer button.danger:is(:hover,:focus-visible){background:#96182a;color:white;border-color:#96182a}
 .bin14{margin:16px 0;overflow-wrap:anywhere}.bin14 small{display:block;color:var(--muted);line-height:1.55}.bin14 .between{flex-wrap:wrap;gap:8px}.bin14 [role=alert]{display:block;margin:12px 0;color:#bc2438}
 @media(max-width:480px){dialog:has(.bin14) footer{gap:6px;flex-wrap:wrap}dialog:has(.bin14) footer button{font-size:13px}}
+
+.edge15 .controls13{grid-template-columns:repeat(3,minmax(0,1fr))}
+.edge15 .notice button{display:inline-flex;margin-left:8px;height:32px}
+.shots15{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;margin:16px 0}
+.shots15 img{display:block;width:100%;height:245px;object-fit:contain;background:#f1f5f8;border-radius:10px;margin-top:8px}
+.vault15 .between,.vault15 .actions5{flex-wrap:wrap;gap:10px}
+.vault15 small,.vault15 p,.share15 small{display:block;line-height:1.55;color:var(--muted)}
+.vault15 .scroll10{max-height:335px;overflow:auto}
+.vault15 .notice{margin:10px 0}.vault15 button.danger:hover{background:#99182e}
+.share15{max-width:780px;margin:8vh auto}.share15 h1{margin:26px 0 12px}.share15 .report{padding:16px;margin:0}
+.share15 .report h2{margin:8px 0 0}
+.transfer select,.vault15 select,.sizer select{appearance:auto;padding-right:10px;background-image:none}
+.cal div[aria-pressed=true]{outline:2px solid var(--green)}
+@media(max-width:650px){.edge15 .controls13{grid-template-columns:1fr}.edge15 .notice button{display:flex;margin:8px 0 0}.cal>div>small{display:block;font-size:10px}.vault15 input{max-width:100%}}

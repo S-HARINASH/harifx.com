@@ -1,3 +1,5 @@
+import {duplicate} from "../edge";
+import {protect,release,imageKeys} from "../vault";
 import {changeAccountState} from "../accountBin";
 import {market} from "../markets";
 import {changeForAccount,present,validDay,validateExtras} from "../analysis";
@@ -86,9 +88,9 @@ export async function POST(request: Request) {
   const item=restore||purge?await env.DB!.prepare("SELECT data FROM deleted_trades WHERE id=? AND uid=?").bind(restore||purge,user.id).first<{data:string}>():null
   if((restore||purge)&&!item)return bad("Trade no longer in the recycle bin.")
   if(purge&&item){
-    const image=JSON.parse(item.data).image
+    const keys=imageKeys([JSON.parse(item.data)])
     await env.DB!.prepare("DELETE FROM deleted_trades WHERE uid=? AND id=?").bind(user.id,purge).run()
-    if(image&&!await env.DB!.prepare("SELECT id FROM trades WHERE owner=? AND instr(data,?)>0").bind(user.id,JSON.stringify(image)).first())await env.BUCKET!.delete(scope+image).catch(()=>{})
+    await release(user.id,keys).catch(()=>{})
     return Response.json({id:purge,updated:[]})
   }
   const t = JSON.parse(item?.data||String(form.get("trade"))),
@@ -111,6 +113,7 @@ export async function POST(request: Request) {
     if(!old||del||restore)return bad("Select an existing account.")
     const next=changeAccountState(old,String(form.get("accountAction")))
     if(!next)return conflict()
+    await protect(user.id,rows,true)
     const storedRow=stored.find(r=>r.id===id)!
     const result=await db.prepare("UPDATE trades SET data=? WHERE id=? AND owner=? AND data=?")
       .bind(JSON.stringify(next),id,user.id,storedRow.data).run()
@@ -197,6 +200,14 @@ export async function POST(request: Request) {
     return bad("Use a PNG, JPG or WebP image under 8 MB.");
   t.id = id;
   t.image = restore?t.image:upload ? crypto.randomUUID() : (t.image && old?.image) || "";
+  const exitFile=form.get("exitFile")
+  const addExit=!del&&!restore&&trade(t)&&exitFile instanceof File&&exitFile.size>0
+  if(addExit&&!(await validImage(exitFile)))return bad("Use a PNG, JPEG or WebP closing chart up to 8 MB.")
+  if(!restore){
+    if(addExit)t.exitShot={image:crypto.randomUUID()}
+    else if(trade(t)&&t.exitShot&&old?.exitShot)t.exitShot=old.exitShot
+    else delete t.exitShot
+  }
   const others = rows.filter((x) => x.id !== id);
   if (!del && ["payout", "certificate", "proof"].includes(t.kind)) {
     if (
@@ -265,7 +276,7 @@ export async function POST(request: Request) {
     trade(t) &&
     t.account &&
     t.account !== "personal" &&
-    !t.image &&
+    !t.image && !t.exitShot?.image &&
     !t.link
   )
     return bad("Attach trade proof or a chart link.");
@@ -274,10 +285,12 @@ export async function POST(request: Request) {
     trade(t) &&
     t.ticket &&
     others.some(
-      (x) => trade(x) && x.account === t.account && x.ticket === t.ticket,
+      (x) => trade(x) && (x.account||"") === (t.account||"") && String(x.ticket||"").trim() === String(t.ticket).trim(),
     )
   )
     return bad("This ticket is already in this journal.");
+  if(!del&&trade(t)&&!restore&&!form.has("confirmedDuplicate")&&others.some(x=>duplicate(x,t)))
+    return bad("Possible duplicate. A trade with the same date, time, symbol, direction, volume and prices is already here. Save separately only for a distinct fill.")
   const updated: Trade[] = [];
   const all = del ? others : [...others, t];
   function reconcile(a: Trade) {
@@ -352,6 +365,8 @@ export async function POST(request: Request) {
     if(t.status==="Passed" && t.stage!=="Funded" && next.stage===t.stage)return bad("Review open positions, missing loss levels and phase confirmation.");
     updated.push(next);
   } else if (!del) updated.push(t);
+  await protect(user.id,rows,!!old||!!restore)
+  if(addExit)await env.BUCKET!.put(scope+t.exitShot.image,await exitFile.arrayBuffer(),{httpMetadata:{contentType:exitFile.type}})
   if (upload)
     await env.BUCKET!.put(scope + t.image, await file.arrayBuffer(), {
       httpMetadata: { contentType: file.type },
@@ -381,17 +396,16 @@ export async function POST(request: Request) {
     );
   try { await db.batch([...guards,...ops]); }
   catch(e){
+    if(addExit)await env.BUCKET!.delete(scope+t.exitShot.image).catch(()=>{});
     if(String(e).includes("NOT NULL constraint failed: trades.data")){
       if(upload)await env.BUCKET!.delete(scope+t.image).catch(()=>{});
       return conflict();
     }
     throw e;
   }
-  if (
-    old?.image &&
-    !(del&&trade(old)) && (del || old.image !== t.image) &&
-    !(t.kind === "account" && upload)
-  )
-    await env.BUCKET!.delete(scope + old.image).catch(() => {});
+  if(old&&!(del&&trade(old))){
+    const retained=new Set(imageKeys(updated))
+    await release(user.id,imageKeys([old]).filter(id=>!retained.has(id))).catch(()=>{})
+  }
   return Response.json({ id, updated });
 }

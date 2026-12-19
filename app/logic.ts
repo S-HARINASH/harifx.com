@@ -29,7 +29,7 @@ export function sizing(t: Trade, distanceOverride?:number) {
   const value =
     t.usdBaseUnits>0 && /^USD[A-Z]{3}$/.test(t.symbol) && t.sl>0 ? t.usdBaseUnits*t.pip/t.sl : Number(t.pv) ||
     (/^USD[A-Z]{3}$/.test(t.symbol) && t.entry > 0
-      ? (100000 * t.pip) / t.entry
+      ? (100000 * t.pip) / (t.sl>0?+t.sl:+t.entry)
       : 0);
   const cost = pips * value + (+t.fee || 0),
     budget = t.riskMode === "Percent" ? (t.capital * t.riskPct) / 100 : +t.cash;
@@ -207,7 +207,8 @@ export function settle(t: Trade) {
           ? +t.entry
           : 0);
   const calc = t.lots > 0 && price > 0 && t.entry > 0 && value > 0 && t.pip > 0;
-  const exitValue=t.usdBaseUnits>0 && /^USD[A-Z]{3}$/.test(t.symbol) && price>0 ? t.usdBaseUnits*t.pip/price:value;
+  const units=t.usdBaseUnits>0?+t.usdBaseUnits:!+t.pv?100000:0
+  const exitValue=units && /^USD[A-Z]{3}$/.test(t.symbol) && price>0 ? units*t.pip/price:value;
   const gross = calc
     ? cents(((price - t.entry) * dir * exitValue * t.lots) / t.pip)
     : null;
@@ -235,9 +236,10 @@ export function settle(t: Trade) {
           : "Loss"
       : t.result;
   const risk = t.entry > 0 && basis.sl > 0 ? Math.abs(t.entry - basis.sl) : 0;
+  const riskUSD = value>0 && t.pip>0 && t.lots>0 ? risk/t.pip*value*t.lots+commission : 0
   const realized =
-    risk && closed && cost > 0 && t.lots > 0
-      ? +net / (cost * t.lots)
+    risk && closed && riskUSD>0
+      ? +net / riskUSD
       : risk && price
         ? ((price - t.entry) * dir) / risk
         : 0;

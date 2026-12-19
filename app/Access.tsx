@@ -1,4 +1,5 @@
 "use client";
+import {ShareControls} from "./ShowcaseView";
 import { useEffect, useState } from "react";
 import {
   UserRound,
@@ -375,7 +376,7 @@ export function Gate({ children }: any) {
     </main>
   );
 }
-export function Profile({ user, setUser, Modal }: any) {
+export function Profile({ user, setUser, Modal, children }: any) {
   const [show, S] = useState(false),
     [photo, P] = useState<string | null>(null),
     [error, E] = useState(""),
@@ -425,6 +426,7 @@ export function Profile({ user, setUser, Modal }: any) {
                 </p>
               </div>
             </div>
+            {!guest&&!codes.length&&children&&<>{children}<ShareControls name={user.name}/></>}
             {!guest&&!codes.length&&<Sessions name={user.name}/>}
             {!guest &&
               (codes.length ? (

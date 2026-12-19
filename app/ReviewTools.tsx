@@ -15,6 +15,9 @@ const moods = [
   "FOMO",
   "Frustrated",
   "Impulsive",
+  "Revenge trading",
+  "Fearful",
+  "Overconfident",
   "Tired",
 ];
 export function Method({ t, set, strategies }: any) {
@@ -445,7 +448,7 @@ export function Insights({ done,open }: { done: Trade[],open:(t:Trade)=>void }) 
                   }}
                   className={net > 0 ? "pos" : net < 0 ? "neg" : ""}
                 >
-                  {i + 1}
+                  {i + 1} {trades.length>0&&<small>· {trades.length} {trades.length===1?"trade":"trades"}</small>}
                   <b>{priced.length ? money(net) : trades.length?"—":""}</b>
                 </div>
               );

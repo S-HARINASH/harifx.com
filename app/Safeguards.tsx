@@ -20,12 +20,12 @@ export function Bin({save,name,label}:any){
  const [rows,set]=useState<Trade[]>([]),[msg,M]=useState("Loading…"),[busy,B]=useState(false)
  useEffect(()=>{fetch("/api?bin=1",{cache:"no-store"}).then(async r=>{if(!r.ok)throw Error();const v=await r.json() as Trade[];set(v);M("")}).catch(()=>M("Cannot load deleted trades."))},[])
  async function change(t:Trade,action:string){
- if(action==="purge"&&!window.confirm("Permanently delete this trade and its attached proof? This cannot be undone."))return
+ if(action==="purge"&&!window.confirm("Remove this trade from the recycle bin? Saved backups can still contain the trade and its proof until replaced."))return
  const fd=new FormData();fd.set(action==="purge"?"purgeId":"restoreId",t.id)
  if(action==="copy")fd.set("personal","1")
- B(true);try{await save(fd,false);set(rows.filter(x=>x.id!==t.id));M(action==="purge"?"Permanently deleted.":"Restored. Check your journal filters if the trade is hidden.")}catch(err:any){M(err.message)}finally{B(false)}
+ B(true);try{await save(fd,false);set(rows.filter(x=>x.id!==t.id));M(action==="purge"?"Removed from the recycle bin.":"Restored. Check your journal filters if the trade is hidden.")}catch(err:any){M(err.message)}finally{B(false)}
  }
- return <div className="tools10"><p>Deleted trades stay here until restored or permanently removed. Only active records are included in backups. Restoring a prop trade recalculates its active phase.</p>
+ return <div className="tools10"><p>Deleted trades stay here until restored or permanently removed. Older backups may retain deleted trades until the copies are replaced. Restoring a prop trade recalculates its active phase.</p>
  <p role="status">{msg||(!rows.length?"Your recycle bin is empty.":"")}</p>
  {rows.map(t=><div className="bin10" key={t.id}><b>{t.symbol} · {t.date} · {t.net!=null?dollars(+t.net):"Open"}</b>
  <small>{label(t.account)} {t.stage} · Deleted {new Date(t.removed).toLocaleString()}</small>
