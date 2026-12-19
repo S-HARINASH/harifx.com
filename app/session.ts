@@ -1,4 +1,4 @@
-import { grants, sections } from "./permissions";
+import { grants, sections, expires } from "./permissions";
 import { env } from "cloudflare:workers";
 
 const enc = new TextEncoder();
@@ -22,12 +22,14 @@ export const legit = (r: Request) =>
     r.headers.get("sec-fetch-site") === "same-origin");
 export async function current(r: Request) {
   if (!token(r)) return null;
-  return env
+  const currentUser = await env
     .DB!.prepare(
       "SELECT p.*,s.role FROM logins s JOIN profiles p ON p.id=s.uid AND p.epoch=s.epoch WHERE token=? AND expires>?",
     )
     .bind(await digest(token(r)), Date.now())
     .first<any>();
+  if(currentUser?.role==="visitor" && expires(currentUser) && expires(currentUser)<=Date.now())return null;
+  return currentUser;
 }
 const reply = (data: unknown, status = 200, key?: string) => {
   const headers = new Headers({
@@ -53,7 +55,8 @@ const info = (p: any) => ({
   name: p.name,
   role:
     p.role === "visitor" ? "visitor" : p.id === "legacy" ? "admin" : "member",
-  sharing: !!p.visitor,
+  sharing: !!p.visitor && (!expires(p)||expires(p)>Date.now()),
+  visitorUntil:expires(p),
   access: grants(p),
   recoveryCount:
     p.role === "visitor" ? 0 : JSON.parse(p.recovery || "[]").length,
@@ -223,6 +226,7 @@ export async function change(r: Request) {
     const role = action === "visitor" ? "visitor" : "main";
     if (!valid(pass) || !(await matches(pass, p?.[role])) || !p)
       return error("Check username, access type and password.", 401);
+    if(role==="visitor" && expires(p) && expires(p)<=Date.now())return error("Visitor access expired.",403);
     await db.prepare("DELETE FROM limits WHERE until<?").bind(Date.now()).run();
     return start(p, role);
   }
@@ -264,7 +268,9 @@ export async function change(r: Request) {
     (access.includes("portfolio") && access.length!==1) || (share && !access.includes("portfolio") && !access.some((k: string) => k === "journal" || k === "prop"))
   )
     return error("Choose at least one section to share.");
-  const permissions = JSON.stringify(access),
+  const until=share?(body.visitorUntil??expires(profile)):0;
+  if(!Number.isSafeInteger(until)||until<0||(until&&body.visitorUntil!==undefined&&until<=Date.now()))return error("Choose a future expiration.");
+  const permissions = JSON.stringify(until?[...access,"until:"+until]:access),
     recovery = codes ? JSON.stringify(codes) : profile.recovery;
   const res = await db
     .prepare(
@@ -282,4 +288,3 @@ export async function change(r: Request) {
     epoch: profile.epoch + 1,
   });
 }
-

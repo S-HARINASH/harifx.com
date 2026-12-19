@@ -1,3 +1,4 @@
+import {validImage,validRecord} from "../../validation";
 import { env } from "cloudflare:workers";
 import { current, legit } from "../../session";
 const uuid = /^[a-f0-9-]{36}$/;
@@ -47,7 +48,7 @@ export async function POST(req: Request) {
     });
   }
   if (
-    !safe(t) ||
+    !safe(t) || !validRecord(t) ||
     (t.kind === "account" &&
       (!Array.isArray(t.targets) || !Array.isArray(t.history))) ||
     ((!t.kind || t.kind === "trade") &&
@@ -59,6 +60,10 @@ export async function POST(req: Request) {
   if(await db.prepare("SELECT id FROM deleted_trades WHERE id=?").bind(t.id).first())return Response.json({added:false});
   if (await db.prepare("SELECT id FROM trades WHERE id=?").bind(t.id).first())
     return Response.json({ added: false });
+  for(const key of images){
+    const blob=data.get(key);
+    if(!(blob instanceof File)||!(await validImage(blob)))return bad();
+  }
   for (const key of images) {
     const file = data.get(key);
     if (

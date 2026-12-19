@@ -63,7 +63,7 @@ function Report({ a }: any) {
       <div className="between">
         <span>Stage P&amp;L</span>
         <b>
-          {money(r.profit)}
+          {a.balance==null||a.balance===""?"—":money(r.profit)}
           {!r.funded && " / " + money(r.target)}
         </b>
       </div>
@@ -857,6 +857,10 @@ export default function Props({
                 return E(
                   "Enter the current balance or use Stage P&L for a loss.",
                 );
+              if (!del && a.kind==="account" && a.stage!=="Funded" && !a.hold && (a.status==="Passed" || check(a).flag==="Targets met")) {
+                if(window.confirm("Has your firm confirmed this pass? OK archives this phase and resets its balance. Cancel keeps the phase active.")) fd.set("confirmedPass","1");
+                else if(a.status==="Passed")return E("Choose Active to keep the current phase.");
+              }
               fd.set(
                 "trade",
                 JSON.stringify({
@@ -1120,6 +1124,7 @@ export default function Props({
                 )}
                 <div className="grid">
                   {field("checked", "Snapshot date", "date", true)}
+                  {field("snapshotThrough","Balance includes closes through (optional)","date")}
                   <label>
                     Stage P&L ($)
                     <input
@@ -1154,13 +1159,13 @@ export default function Props({
                   )}
                 </div>
                 <small>
-                  Use the minimum equity levels shown by the firm, not the
+                  Set the optional cutoff only for a reconciled end-of-day balance. Earlier closes will not change that balance. Use the minimum equity levels shown by the firm, not the
                   amount you can lose. For consistency use the profit base
                   specified by your plan.
                 </small>
                 {tick(
                   "hold",
-                  "Hold automatic advancement while I review this phase",
+                  "Keep this phase on hold while I review it",
                 )}
                 <Report a={a} />
                 {a.history.map((h: Trade, i: number) => (
@@ -1171,12 +1176,12 @@ export default function Props({
                 <p>
                   {a.stage === "Funded"
                     ? "Funded accounts have no evaluation target."
-                    : "Saving a completed phase moves the tracker forward and resets balance and equity to the stage size. Confirm the actual pass with your firm."}
+                    : "Confirm a pass only after the firm approves it. This resets balance and equity to the stage size."}
                 </p>
                 {a.stage !== "Funded" && check(a).flag === "Targets met" && (
                   <div className="notice">
                     Ready for {advance(a).stage} · resets to {money(a.capital)}{" "}
-                    on save
+                    on confirmation
                   </div>
                 )}
               </>

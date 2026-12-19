@@ -1,0 +1,99 @@
+// Node 24: node --test tests/journal.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import {registerHooks} from "node:module";
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync} from "node:fs";
+registerHooks({resolve(spec,ctx,next){
+  if(spec.startsWith(".")&&!/\.\w+$/.test(spec))return next(spec+".ts",ctx);
+  return next(spec,ctx);
+}});
+const {sizing,settle,check}=await import("../app/logic.ts");
+const {transition}=await import("../app/plans.ts");
+const {review,simulate}=await import("../app/practiceMath.ts");
+const {excursion,changeForAccount,recovery,minutes,validateExtras}=await import("../app/analysis.ts");
+const {validRecord,validImage}=await import("../app/validation.ts");
+const {grants,expires,permitted}=await import("../app/permissions.ts");
+const {records}=await import("../app/records.ts");
+const {order}=await import("../app/model.ts");
+const gold={date:"2026-12-01",time:"20:00",entry:2600,sl:2595,tp:2610,pip:0.01,pv:1,lots:0.04,step:0.01,cash:20,direction:"Long",symbol:"XAUUSD",result:"Win"};
+const acc={id:"a",capital:2000,balance:2200,equity:2200,loss:5,mode:"Static",daily:0,stage:"Phase 1",targets:[10],history:[],status:"Active",min:0};
+const trade={...gold,net:32,exit:2608,highPrice:2612,lowPrice:2598,account:"a",stage:"Phase 1"};
+test("gold size, net with signed swap and fees",()=>{
+  assert.equal(sizing(gold).size,.04);
+  assert.equal(settle({...trade,commission:2,swap:-1}).net,29);
+  assert.equal(settle({...trade,originalSL:2590}).realized,.8);
+  assert.equal(settle({...trade,exit:2600}).result,"Breakeven");
+});
+test("forex size rounds down",()=>assert.equal(sizing({...gold,entry:1.1,sl:1.098,pip:.0001,pv:10,cash:55}).size,.27));
+test("missing snapshot never fails",()=>{
+  for(const x of ["",null,undefined,"  ","bad"]){
+    assert.equal(check({...acc,balance:x}).flag,"Update required");
+    assert.equal(check({...acc,equity:x}).remaining,null);
+  }
+});
+test("static, trailing, soft and hard daily floors",()=>{
+  assert.equal(transition({...acc,equity:1900}).status,"Failed");
+  assert.equal(check({...acc,mode:"Trailing",floor:2170}).remaining,30);
+  assert.equal(check({...acc,daily:2,dayFloor:2200,soft:true}).flag,"Daily pause");
+  assert.equal(transition({...acc,daily:2,dayFloor:2200}).status,"Failed");
+});
+test("phase requires explicit confirmation and no open trades",()=>{
+  assert.equal(transition(acc).stage,"Phase 1");
+  assert.equal(transition({...acc,hasOpen:true},true).stage,"Phase 1");
+  assert.equal(transition({...acc,hold:true},true).stage,"Phase 1");
+  assert.equal(transition({...acc,status:"Passed",equity:1800},true).status,"Failed");
+  assert.equal(transition(acc,true).stage,"Funded");
+  assert.equal(transition(acc,true).history[0].balance,2200);
+});
+test("snapshot cutoff, edits, deletes and restoration",()=>{
+  const c=t=>changeForAccount(t,acc);
+  assert.equal(c({...trade,inSnapshot:true}),0);
+  assert.equal(changeForAccount(trade,{...acc,snapshotThrough:trade.date}),0);
+  assert.equal(changeForAccount({...trade,closeDate:"2026-12-02"},{...acc,snapshotThrough:trade.date}),32);
+  assert.equal(c({...trade,net:22})-c(trade),-10);
+  assert.equal(c(undefined)-c(trade),-32);
+  assert.equal(c(trade)-c(undefined),32);
+});
+test("long and short MAE, MFE and exit efficiency",()=>{
+  for(const t of [trade,{...trade,direction:"Short",highPrice:2602,lowPrice:2588,sl:2605,exit:2592}]){
+    const x=excursion(t);assert.equal(x.mae,-.4);assert.equal(x.mfe,2.4);assert.equal(x.maeUSD,-8);assert.equal(x.mfeUSD,48);assert.equal(x.surrendered,16);assert.ok(Math.abs(x.efficiency-200/3)<1e-8);
+  }
+});
+test("old trades keep unavailable metrics",()=>{assert.equal(excursion(gold),null);assert.equal(validRecord(gold),true);assert.equal(recovery([gold]).count,0)});
+test("date and price validation",()=>{
+  assert.ok(validateExtras({...trade,lowPrice:2601}));
+  assert.ok(validateExtras({...trade,closeDate:trade.date,closeTime:"10:00"}));
+  assert.equal(validRecord({...trade,date:"2026-02-30"}),false);
+  assert.equal(validRecord({...trade,net:-3}),false);
+  assert.equal(minutes(trade.date,trade.time,"2026-12-02T01:00"),300);
+});
+test("overnight trades report on closing day",()=>{
+  const rows=[{...trade,closeDate:"2026-12-03"},{...trade,date:"2026-12-03",time:"12:00"}];
+  assert.equal(records(rows).day,64);assert.equal(rows.sort(order)[0].time,"12:00");
+});
+test("closed net recovery excludes unpriced and open rows",()=>{
+  const r=recovery([100,-60,60,-20,5].map((net,i)=>({net,date:"2026-12-0"+(i+1)})).concat([{result:"Open",net:900},{}]));
+  assert.deepEqual([r.max,r.remaining,r.percent,r.longest,r.active,r.count],[60,15,25,2,2,5]);
+});
+test("visitor data scope and expiration metadata",()=>{
+  const p={role:"visitor",permissions:'["journal","until:12345"]'};
+  assert.equal(expires(p),12345);assert.deepEqual(grants(p),["journal"]);
+  const data=permitted(p,[{...trade,image:"photo",link:"link"}, {...acc,kind:"account"}]);
+  assert.equal(data.length,1);assert.equal(data[0].image,undefined);assert.equal(data[0].account,"linked");
+});
+test("reject mislabeled images",async()=>assert.equal(await validImage(new File(["plain text payload"],"a.png",{type:"image/png"})),false));
+test("simulator and checklist",()=>{
+  assert.equal(simulate(2000,100,20,10,[-1],false).survival[5],0);
+  assert.equal(review([{rulesList:["a"],ticks:[0]},{rulesList:["b","c","d"],ticks:[]}]).discipline,25);
+});
+test("atomic guard rolls back stale writes",()=>{
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE trades(id TEXT PRIMARY KEY,owner TEXT NOT NULL,data TEXT NOT NULL);INSERT INTO trades VALUES('a','u','new')");
+  const sql=readFileSync(new URL("../app/api/route.ts",import.meta.url),"utf8").match(/"(INSERT INTO trades\(id,owner,data\) SELECT .*?data=\?\))"/)[1];
+  const guard=db.prepare(sql);
+  guard.run("g","u","u","a","new");
+  db.exec("BEGIN; INSERT INTO trades VALUES('b','u','other')");
+  assert.throws(()=>guard.run("g","u","u","a","old"),/NOT NULL/);
+  db.exec("ROLLBACK");assert.equal(db.prepare("SELECT count(*) n FROM trades").get().n,1);db.close();
+});

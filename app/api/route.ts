@@ -1,3 +1,5 @@
+import {changeForAccount,present,validDay,validateExtras} from "../analysis";
+import {validImage,validRecord} from "../validation";
 import { grants, permitted } from "../permissions";
 import { current, legit } from "../session";
 import { eq } from "drizzle-orm";
@@ -49,6 +51,12 @@ export async function GET(request: Request) {
         })
       : new Response(null, { status: 404 });
   }
+  const query=new URL(request.url).searchParams;
+  if(query.has("cursor") && user.role!=="visitor"){
+    const batch=await env.DB!.prepare("SELECT id,data FROM trades WHERE owner=? AND id>? ORDER BY id LIMIT 301").bind(user.id,query.get("cursor")||"").all<{id:string,data:string}>();
+    const page=batch.results.slice(0,300);
+    return Response.json({name:user.name,items:page.map(x=>JSON.parse(x.data)),next:batch.results.length>300?page[299].id:null},{headers:{"Cache-Control":"private, no-store"}});
+  }
   return Response.json(
     permitted(
       user,
@@ -85,9 +93,8 @@ export async function POST(request: Request) {
     del = form.has("delete");
   const db = env.DB!,
     id = t.id || crypto.randomUUID();
-  const rows: Trade[] = (
-    await getDb().select().from(trades).where(eq(trades.owner, user.id))
-  ).map((r) => JSON.parse(r.data));
+  const stored=await getDb().select().from(trades).where(eq(trades.owner,user.id));
+  const rows:Trade[]=stored.map(r=>JSON.parse(r.data));
   const old = rows.find((v) => v.id === id);
   if(restore&&form.has("personal")){t.account="personal";t.stage=""}
   if(restore){
@@ -95,6 +102,13 @@ export async function POST(request: Request) {
     if(t.account&&t.account!=="personal"&&!rows.some(x=>x.kind==="account"&&x.id===t.account&&x.stage===t.stage&&x.status==="Active"))return bad("The original phase is closed or unavailable. Restore as a personal copy instead.")
   }else if(t.id&&(!old||old.kind!==t.kind))return bad()
   if(del&&!old)return bad()
+  const conflict=()=>new Response("Journal changed elsewhere. Refresh before saving again.",{status:409});
+  if(old && (old.revision??0)!==(t.revision??0))return conflict();
+  if(!del && !validRecord(t))return bad("Check the record's dates, prices and amounts.");
+  if(!del && trade(t) && t.account && t.account!=="personal" && !rows.some(a=>a.kind==="account"&&a.id===t.account))return bad("Choose an existing account.");
+  if(!del && trade(t) && validateExtras(t))return bad(validateExtras(t));
+  if(!del && t.kind==="account" && (!present(t.balance)||!present(t.equity)||!(t.capital>0)||!(t.loss>0)||t.loss>100||!Array.isArray(t.targets)||(t.snapshotThrough&&(!validDay(t.snapshotThrough)||t.snapshotThrough>t.checked))))return bad("Check the balance, equity, limits and snapshot cutoff.");
+  if(!del && file instanceof File && file.size>0 && !(await validImage(file)))return bad("Invalid image.");
   if (
     t.kind &&
     ![
@@ -266,7 +280,7 @@ export async function POST(request: Request) {
       a.days = Math.max(after, (+a.days || 0) + after - before);
     } else
       a.days = Math.max(+a.days || 0, new Set(entries.map((x) => x.date)).size);
-    return transition(a);
+    return transition(a,t.kind==="account" && form.get("confirmedPass")==="1");
   }
   if (trade(t)) {
     for (const acc of rows.filter(
@@ -280,12 +294,11 @@ export async function POST(request: Request) {
         return bad(
           "This phase is archived. View its proof from the phase badge.",
         );
-      const change = (v?: Trade) =>
-        v && v.account === acc.id && v.result !== "Open"
-          ? Number(v.net) || 0
-          : 0;
+      const change = (v?:Trade)=>changeForAccount(v,acc);
+      if(!present(acc.balance)||!present(acc.equity))return bad("Update account balance and equity first.");
       if (!del && t.account === acc.id && acc.status !== "Active" && !old)
         return bad("Use an active account.");
+      if(!del && t.account===acc.id && t.result!=="Open" && !present(t.net))return bad("Record net P&L before closing a linked trade.");
       const delta = cents((del ? 0 : change(t)) - change(old));
       if (acc.balance < 0)
         return bad(
@@ -296,7 +309,7 @@ export async function POST(request: Request) {
           ...acc,
           balance: cents(+acc.balance + delta),
           equity: cents(+acc.equity + delta),
-          checked: t.date > acc.checked ? t.date : acc.checked,
+          checked: acc.checked,
         }),
       );
     }
@@ -320,12 +333,24 @@ export async function POST(request: Request) {
       ];
     if (old && old?.stage !== t.stage)
       return bad("Phase changed. Refresh and reopen this account.");
-    updated.push(reconcile(t));
+    const next=reconcile(t);
+    if(t.status==="Passed" && t.stage!=="Funded" && next.stage===t.stage)return bad("Review open positions, missing loss levels and phase confirmation.");
+    updated.push(next);
   } else if (!del) updated.push(t);
   if (upload)
     await env.BUCKET!.put(scope + t.image, await file.arrayBuffer(), {
       httpMetadata: { contentType: file.type },
     });
+  // A failed guard aborts the entire D1 batch through trades.data NOT NULL.
+  // Compare exact stored bytes, including legacy records without a revision.
+  const changed=new Set(updated.map(v=>v.id));
+  if(del)changed.add(id);
+  const guards=stored.filter(r=>changed.has(r.id)).map(r=>db.prepare(
+    "INSERT INTO trades(id,owner,data) SELECT ?,?,NULL WHERE NOT EXISTS(SELECT 1 FROM trades WHERE owner=? AND id=? AND data=?)"
+  ).bind(crypto.randomUUID(),user.id,user.id,r.id,r.data));
+  if(restore) guards.push(db.prepare("INSERT INTO trades(id,owner,data) SELECT ?,?,NULL WHERE NOT EXISTS(SELECT 1 FROM deleted_trades WHERE uid=? AND id=? AND data=?)").bind(crypto.randomUUID(),user.id,user.id,id,item!.data));
+  if(!del && trade(t) && t.ticket)guards.push(db.prepare("INSERT INTO trades(id,owner,data) SELECT ?,?,NULL WHERE EXISTS(SELECT 1 FROM trades WHERE owner=? AND id<>? AND coalesce(json_extract(data,'$.account'),'')=? AND CAST(json_extract(data,'$.ticket') AS TEXT)=?)").bind(crypto.randomUUID(),user.id,user.id,id,t.account||"",String(t.ticket)));
+  for(const v of updated)v.revision=crypto.randomUUID();
   const ops = updated.map((v) =>
     db
       .prepare(
@@ -339,7 +364,14 @@ export async function POST(request: Request) {
     ops.push(
       db.prepare("DELETE FROM trades WHERE id=? AND owner=?").bind(id, user.id),
     );
-  await db.batch(ops);
+  try { await db.batch([...guards,...ops]); }
+  catch(e){
+    if(String(e).includes("NOT NULL constraint failed: trades.data")){
+      if(upload)await env.BUCKET!.delete(scope+t.image).catch(()=>{});
+      return conflict();
+    }
+    throw e;
+  }
   if (
     old?.image &&
     !(del&&trade(old)) && (del || old.image !== t.image) &&

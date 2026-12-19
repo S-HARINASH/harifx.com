@@ -124,7 +124,7 @@ export function Goals({ real, save, trades, accounts, label }: any) {
   const rows = trades.filter(
     (x: Trade) =>
       x.result !== "Open" &&
-      x.date.startsWith(month) &&
+      (x.closeDate||x.date).startsWith(month) &&
       (!account || (x.account || "backtest") === account),
   );
   const a = review(rows);
@@ -209,7 +209,7 @@ export function Goals({ real, save, trades, accounts, label }: any) {
             const fd = new FormData(e.currentTarget),
               data: Trade = {
                 kind: "goal",
-                id: goal?.id,
+                id: goal?.id, revision: goal?.revision,
                 month,
                 scope: account,
               };
@@ -290,7 +290,7 @@ export function Replay({ done }: { done: Trade[] }) {
     <div className="practice8">
       <div className="between">
         <b>
-          {index + 1} of {done.length} · {t.date} {t.time}
+          {index + 1} of {done.length} · {t.entryDate||t.date} {t.time}
         </b>
         <button onClick={() => P(!playing)}>
           {playing ? <Pause /> : <Play />}

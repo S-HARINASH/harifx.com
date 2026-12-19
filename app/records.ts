@@ -9,7 +9,7 @@ export function records(data:Trade[]){
   best=Math.max(best,streak);worst=Math.min(worst,streak)
   if(t.net!==""&&t.net!=null&&Number.isFinite(+t.net)){
    priced++;net+=+t.net;biggest=Math.max(biggest,+t.net)
-   days.set(t.date,(days.get(t.date)||0)+Number(t.net))
+   days.set(t.closeDate||t.date,(days.get(t.closeDate||t.date)||0)+Number(t.net))
   }
  }
  let day=-Infinity

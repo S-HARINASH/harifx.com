@@ -52,6 +52,7 @@ export const opts: Record<string, string[]> = {
   result: ["Win", "Loss", "Breakeven", "Open"],
 };
 export const groups: Record<string, string> = {
+  news: "News event",
   strategy: "Strategy",
   before: "Emotion before",
   after: "Emotion after",
@@ -171,5 +172,5 @@ export function examples() {
   }).sort(order);
 }
 export function order(a: Trade, b: Trade) {
-  return (a.date + a.time).localeCompare(b.date + b.time);
+  return ((a.closeDate || a.date) + (a.closeTime || a.time || "")).localeCompare((b.closeDate || b.date) + (b.closeTime || b.time || ""));
 }
