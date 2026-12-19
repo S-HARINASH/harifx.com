@@ -1,3 +1,4 @@
+import {present} from "./analysis";
 import type { Trade } from "./model";
 export const symbols =
   "XAUUSD EURUSD GBPUSD USDJPY USDCHF USDCAD AUDUSD NZDUSD EURJPY EURGBP EURCHF EURAUD EURCAD EURNZD GBPJPY GBPCHF GBPAUD GBPCAD GBPNZD AUDCAD AUDCHF AUDJPY AUDNZD CADCHF CADJPY CHFJPY NZDCAD NZDCHF NZDJPY USDZAR USDSGD USDMXN USDTRY USDHKD USDCNH XAGUSD XPTUSD XPDUSD BTCUSD ETHUSD NAS100 US30 SPX500 DE40 UK100 JP225 AUS200 USOIL XTIUSD XBRUSD DXY ES MES NQ MNQ GC MGC".split(
@@ -22,11 +23,11 @@ export function defaults(s: string) {
     step: ["ES", "MES", "NQ", "MNQ", "GC", "MGC"].includes(s) ? 1 : 0.01,
   };
 }
-export function sizing(t: Trade) {
-  const distance = t.entry > 0 && t.sl > 0 ? Math.abs(t.entry - t.sl) : 0,
+export function sizing(t: Trade, distanceOverride?:number) {
+  const distance = distanceOverride ?? (t.entry > 0 && t.sl > 0 ? Math.abs(t.entry - t.sl) : 0),
     pips = t.pip > 0 ? distance / t.pip : 0;
   const value =
-    Number(t.pv) ||
+    t.usdBaseUnits>0 && /^USD[A-Z]{3}$/.test(t.symbol) && t.sl>0 ? t.usdBaseUnits*t.pip/t.sl : Number(t.pv) ||
     (/^USD[A-Z]{3}$/.test(t.symbol) && t.entry > 0
       ? (100000 * t.pip) / t.entry
       : 0);
@@ -135,28 +136,23 @@ export function check(a: Trade) {
   const max =
     a.mode === "Static"
       ? start * (1 - a.loss / 100)
-      : a.floor !== "" && a.floor != null
+      : present(a.floor)
         ? +a.floor
         : null;
   const daily = +a.daily
-    ? a.dayFloor !== "" && a.dayFloor != null
+    ? present(a.dayFloor)
       ? +a.dayFloor
       : null
     : null;
-  const remaining = max == null ? null : Math.min(eq, b) - max,
-    dayLeft = daily == null ? null : eq - daily;
+  const incomplete = !present(a.balance) || !present(a.equity) || !(start>0) || !present(a.loss);
+  const remaining = max == null || incomplete || !present(max) ? null : Math.min(eq, b) - max,
+    dayLeft = daily == null || incomplete || !present(daily) ? null : eq - daily;
   const ratio =
     a.consistency && a.best > 0 && a.base > 0 ? (a.best / a.base) * 100 : null;
   const meets =
     !+a.consistency || (ratio != null && ratio <= +a.consistency + 1e-8);
-  const days = a.dayType === "Trading" ? +a.days : +a.good;
-  const missing =
-    max == null ||
-    (+a.daily > 0 && daily == null) ||
-    a.equity == null ||
-    a.equity === "" ||
-    a.balance == null ||
-    a.balance === "";
+  const days = (a.dayType === "Trading" ? +a.days : +a.good) || 0;
+  const missing = incomplete || remaining == null || (+a.daily>0 && dayLeft==null);
   const flag =
     a.status && a.status !== "Active"
       ? "Tracked · " + a.status
@@ -199,7 +195,8 @@ export const cents = (n: number) =>
   Math.round((n + Number.EPSILON) * 100) / 100;
 export function settle(t: Trade) {
   const dir = t.direction === "Long" ? 1 : -1;
-  const { value, cost } = sizing(t);
+  const basis = t.originalSL ? {...t,sl:t.originalSL} : t;
+  const { value, cost } = sizing(basis);
   const price =
     Number(t.exit) ||
     (t.result === "Win"
@@ -210,8 +207,9 @@ export function settle(t: Trade) {
           ? +t.entry
           : 0);
   const calc = t.lots > 0 && price > 0 && t.entry > 0 && value > 0 && t.pip > 0;
+  const exitValue=t.usdBaseUnits>0 && /^USD[A-Z]{3}$/.test(t.symbol) && price>0 ? t.usdBaseUnits*t.pip/price:value;
   const gross = calc
-    ? cents(((price - t.entry) * dir * value * t.lots) / t.pip)
+    ? cents(((price - t.entry) * dir * exitValue * t.lots) / t.pip)
     : null;
   const commission =
     t.commission !== "" && t.commission != null
@@ -236,7 +234,7 @@ export function settle(t: Trade) {
           ? "Breakeven"
           : "Loss"
       : t.result;
-  const risk = t.entry > 0 && t.sl > 0 ? Math.abs(t.entry - t.sl) : 0;
+  const risk = t.entry > 0 && basis.sl > 0 ? Math.abs(t.entry - basis.sl) : 0;
   const realized =
     risk && closed && cost > 0 && t.lots > 0
       ? +net / (cost * t.lots)

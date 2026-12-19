@@ -1,6 +1,9 @@
 "use client";
-import { useEffect, useState, useRef } from "react";
-import {Bin,Reminder,Streak,Report10} from "./Safeguards";
+import {flushSync} from "react-dom";
+import {TradeAnalysis} from "./TradeAnalysis";
+import {extras,validateExtras} from "./analysis";
+import { useEffect, useState, useRef, useMemo } from "react";
+import {Bin,Streak,Report10} from "./Safeguards";
 import {records} from "./records";
 import { Gate, Profile } from "./Access";
 import LotCalculator from "./Calculator";
@@ -109,10 +112,11 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
       ...t,
       [k]: v,
       ...(k === "pip" ? { pv: "" } : {}),
+      ...(["symbol","pv","pip"].includes(k)?{usdBaseUnits:undefined}:{}),
       ...(["commission", "swap", "exit", "net", "lots", "fee", "pv"].includes(k)
         ? { actual: "" }
         : {}),
-      ...(["entry", "sl", "tp", "result", "direction"].includes(k)
+      ...(["entry", "sl", "originalSL", "tp", "result", "direction"].includes(k)
         ? { actual: "" }
         : {}),
     });
@@ -174,7 +178,9 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
         onSubmit={async (e) => {
           e.preventDefault();
           if (readonly) return;
-          const r = !stopValid
+          if(!del && result==="Open" && (t.closeDate||t.closeTime))return E("Close the trade or remove the close timestamp.");
+          if(!del && validateExtras(t))return E(validateExtras(t));
+          const r = !(stopValid || +t.originalSL>0)
             ? null
             : def && t.actual !== "" && t.actual != null
               ? Number(t.actual)
@@ -319,7 +325,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
                   set({
                     ...t,
                     ...defaults(v === "Custom" ? "" : v),
-                    customSymbol: v === "Custom",
+                    customSymbol: v === "Custom",usdBaseUnits:undefined,
                     actual: "",
                   })
                 }
@@ -335,6 +341,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
                   set({
                     ...t,
                     account: e.target.value,
+                    inSnapshot:false,
                     stage:
                       accounts.find((x: Trade) => x.id === e.target.value)
                         ?.stage || "",
@@ -396,7 +403,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
             <label>
               Planned R:R<output>{valid ? "1 : " + rr.toFixed(2) : "—"}</output>
             </label>
-            {stopValid && def !== 0 ? (
+            {(stopValid || +t.originalSL>0) && def !== 0 ? (
               field("actual", "Realized R", "number")
             ) : (
               <label>
@@ -424,6 +431,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
           </small>
           {linked && (
             <p className="notice">
+              <label className="check"><input type="checkbox" checked={!!t.inSnapshot} onChange={e=>set({...t,inSnapshot:e.target.checked})}/>Already included in broker balance</label>
               {t.stage} · Attach a screenshot or chart link as proof. Saving a
               closed trade updates your balance. Avoid recording P&L already
               included in a snapshot.
@@ -442,6 +450,7 @@ function Editor({ strategies, initial, close, save, readonly, accounts }: any) {
               {field("fee", "Fees per lot ($)", "number")}
             </div>
           </details>
+          <TradeAnalysis t={{...t,result}} field={field} put={put}/>
           <Method t={t} set={set} strategies={strategies} />
           <h3>Setup & confirmation</h3>
           <div className="grid">
@@ -571,8 +580,13 @@ function Spark({ data, color }: { data: number[]; color: string }) {
   );
 }
 function breakdown(data: Trade[], key: string) {
-  return [...new Set(data.map((t) => t[key]).filter(Boolean))]
-    .map((name) => ({ name, ...stats(data.filter((t) => t[key] === name)) }))
+  const buckets=new Map<string,Trade[]>();
+  for(const t of data){
+    const k=t[key];if(!k)continue;
+    if(!buckets.has(k))buckets.set(k,[]);
+    buckets.get(k)!.push(t);
+  }
+  return Array.from(buckets,([name,items])=>({name,...stats(items)}))
     .sort((a, b) => b.rate - a.rate || b.n - a.n);
 }
 const usd = (n: number) =>
@@ -611,7 +625,7 @@ function Workspace({ user, setUser }: any) {
   const accounts = real.filter((v) => v.kind === "account"),
     payouts = real.filter((v) => v.kind === "payout"),
     certificates = real.filter((v) => v.kind === "certificate"),
-    trades = real.filter((v) => !v.kind || v.kind === "trade");
+    trades = useMemo(()=>real.filter((v) => !v.kind || v.kind === "trade"),[real]);
   const strategies = [
     ...new Map(
       [
@@ -640,7 +654,7 @@ function Workspace({ user, setUser }: any) {
     });
     if (!resp.ok)
       throw Error(
-        resp.status === 400 ? await resp.text() : "Could not save. Retry.",
+        resp.status === 400 || resp.status===409 ? await resp.text() : "Could not save. Retry.",
       );
     const { id, updated } = (await resp.json()) as {
       id: string;
@@ -653,8 +667,25 @@ function Workspace({ user, setUser }: any) {
   }
   function load() {
     L("Loading…");
-    fetch("/api")
-      .then((r) => r.json() as Promise<Trade[]>)
+    async function read():Promise<Trade[]>{
+      if(visitor){
+        const r=await fetch("/api",{cache:"no-store"});
+        if(!r.ok)throw Error();
+        return await r.json() as Trade[];
+      }
+      let cursor="";
+      const results:Trade[]=[];
+      do{
+        const r=await fetch("/api?cursor="+encodeURIComponent(cursor),{cache:"no-store"});
+        if(!r.ok)throw Error();
+        const p=await r.json() as {name:string,items:Trade[],next:string|null};
+        if(p.name!==user.name || !Array.isArray(p.items)|| (p.next && p.next<=cursor))throw Error();
+        results.push(...p.items);
+        cursor=p.next||"";
+      }while(cursor);
+      return results;
+    }
+    read()
       .then((rows) => {
         S(examples());
         setReal(
@@ -697,12 +728,12 @@ function Workspace({ user, setUser }: any) {
           ? "Personal"
           : "Backtesting";
   };
-  const rows = pool
+  const rows = useMemo(()=> pool
     .filter(
       (t) =>
         (period === "All time" ||
           period === "Custom range" ||
-          (t.date >= date(start) && t.date <= date())) &&
+          ((t.closeDate||t.date) >= date(start) && (t.closeDate||t.date) <= date())) &&
         Object.entries(filters).every(
           ([k, v]) =>
             !v ||
@@ -710,15 +741,15 @@ function Workspace({ user, setUser }: any) {
             (k === "account" && v === "backtest"
               ? !t.account
               : k === "from"
-                ? t.date >= v
+                ? (t.closeDate||t.date) >= v
                 : k === "to"
-                  ? t.date <= v
+                  ? (t.closeDate||t.date) <= v
                   : t[k] === v),
         ),
     )
-    .sort(order);
+    .sort(order),[pool,period,filters,date(start),date()]);
   const a = stats(rows),
-    done = rows.filter((t) => t.result !== "Open"),
+    done = rows.filter((t) => t.result !== "Open").map(t=>t.closeDate?{...t,entryDate:t.date,date:t.closeDate}:t),
     active = Object.values(filters).filter((v) => v && v !== "All").length;
   const key = Object.keys(groups).find((k) => groups[k] === group)!;
   let total = 0;
@@ -747,8 +778,17 @@ function Workspace({ user, setUser }: any) {
       ),
     );
   const dash = page === "Dashboard";
+  const [visibleRows,showRows]=useState(100);
+  const [printing,setPrinting]=useState(false);
+  useEffect(()=>{
+    const before=()=>flushSync(()=>setPrinting(true)),after=()=>setPrinting(false);
+    window.addEventListener("beforeprint",before);window.addEventListener("afterprint",after);
+    return ()=>{window.removeEventListener("beforeprint",before);window.removeEventListener("afterprint",after)};
+  },[]);
+  useEffect(()=>showRows(100),[filters,period,page,demo]);
   function exportRows() {
     const keys = [
+      ...extras,
       "strategy",
       "before",
       "after",
@@ -953,7 +993,7 @@ function Workspace({ user, setUser }: any) {
             <button onClick={() => U("Risk simulator")}>Risk simulator</button>
           </div>
         )}
-        {lots ? (
+        {privacy && (lots || prop) ? <p className="empty">Amounts hidden</p> : lots ? (
           <LotCalculator
             visitor={visitor}
             log={(t: Trade) => {
@@ -1069,7 +1109,7 @@ function Workspace({ user, setUser }: any) {
                   Filters {active || ""}
                 </button>
                 <button
-                  hidden={visitor}
+                  hidden={visitor||privacy}
                   className="primary"
                   disabled={!!status}
                   onClick={() =>
@@ -1118,7 +1158,7 @@ function Workspace({ user, setUser }: any) {
                 />
               </div>
             )}
-            {!visitor && page === "Journal" && (
+            {!privacy&&!visitor && page === "Journal" && (
               <div className="actions5">
                 <button onClick={() => U("Strategy playbook")}>
                   Strategy playbook
@@ -1139,7 +1179,6 @@ function Workspace({ user, setUser }: any) {
               </div>
             )}
             {dash&&!privacy&&!status&&<Streak data={done}/>}
-            {dash&&!privacy&&!status&&!visitor&&!demo&&!!real.length&&<Reminder name={user.name} open={()=>U("Import & backup")}/>}
             {dash &&
               !privacy &&
               !visitor &&
@@ -1370,7 +1409,7 @@ function Workspace({ user, setUser }: any) {
                   <>
                     <Compare done={done} privacy={privacy} />
                     <Weekly done={done} privacy={privacy} />
-                    <Insights done={done} />
+                    {!privacy&&<Insights done={done} open={(t:Trade)=>A(pool.find(x=>x.id===t.id)||null)} />}
                     <div className="split review">
                       {["Best-performing conditions", "Repeated mistakes"].map(
                         (title, i) => {
@@ -1481,7 +1520,7 @@ function Workspace({ user, setUser }: any) {
                     </section>
                   </>
                 ) : (
-                  <section className="ledger">
+                  <section className="ledger" inert={privacy}>
                     <div className="between">
                       <h2>
                         {dash ? "Recent trades" : "All trades"}
@@ -1492,7 +1531,7 @@ function Workspace({ user, setUser }: any) {
                           View all trades
                         </button>
                       ) : (
-                        <button hidden={visitor} onClick={exportRows}>
+                        <button hidden={visitor||privacy} onClick={exportRows}>
                           <Download />
                           Export CSV
                         </button>
@@ -1535,7 +1574,7 @@ function Workspace({ user, setUser }: any) {
                           {rows
                             .slice()
                             .reverse()
-                            .slice(0, dash ? 5 : undefined)
+                            .slice(0, dash ? 5 : printing ? undefined : visibleRows)
                             .map((t) => (
                               <tr
                                 key={t.id}
@@ -1620,6 +1659,7 @@ function Workspace({ user, setUser }: any) {
                         </tbody>
                       </table>
                     </div>
+                  {!dash&&rows.length>visibleRows&&<button onClick={()=>showRows(n=>n+100)}>Show more trades ({rows.length-visibleRows})</button>}
                   </section>
                 )}
               </>
@@ -1709,7 +1749,7 @@ function Workspace({ user, setUser }: any) {
                 </select>
               </label>
             )}
-            {["strategy", "before", "after", ...Object.keys(opts)].map((k) => (
+            {["news","strategy", "before", "after", ...Object.keys(opts)].map((k) => (
               <label key={k}>
                 {groups[k] || "Result"}
                 <Select

@@ -1,7 +1,11 @@
 "use client";
 import { useState } from "react";
+import {extras,validateExtras,validDay} from "./analysis";
 import { defaults, settle } from "./logic";
 import type { Trade } from "./model";
+async function checksum(bytes:Uint8Array<ArrayBuffer>){
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
+}
 function download(data: any, name: string) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([data]));
@@ -13,6 +17,7 @@ const cols =
   "ticket date time symbol direction entry exit lots sl tp commission swap gross net result strategy setup reason tf session pair smt bias style orderType extra mistake why stop target lesson before after violation link r rr pip pv".split(
     " ",
   );
+cols.push(...extras);
 function images(t: Trade) {
   const keys = new Set<string>();
   JSON.stringify(t, (k, v) => {
@@ -106,6 +111,10 @@ export function parseRows(rows: any[][]) {
       " ",
     ))
       if (get(k.toLowerCase())) t[k] = get(k.toLowerCase());
+    for(const k of extras)if(get(k.toLowerCase()))t[k]=get(k.toLowerCase());
+    const closed=get("closetime","closeddatetime") || (keys.lastIndexOf("time")!==keys.indexOf("time")?String(row[keys.lastIndexOf("time")]||""):"");
+    const stamp=closed.match(/(\d{4})[.\/-](\d{2})[.\/-](\d{2})[T ](\d{2}:\d{2})/);
+    if(stamp){t.closeDate=stamp.slice(1,4).join("-");t.closeTime=stamp[4]}
     if (!t.session) t.session = "Unspecified";
     if (!t.tf) t.tf = "Unspecified";
     if (!t.setup) t.setup = "Unspecified";
@@ -134,11 +143,11 @@ export function parseRows(rows: any[][]) {
       result: v.result,
       net: v.net,
       gross: gross ?? v.gross,
-      r: t.sl ? (num(get("r")) ?? (v.realized || null)) : null,
+      r: t.sl || t.originalSL ? (num(get("r")) ?? (v.result==="Open"?null:v.realized)) : null,
       rr: t.sl && t.tp ? Math.abs((t.tp - entry) / (entry - t.sl)) : 0,
     });
     if (
-      !Number.isFinite(Date.parse(t.date)) ||
+      !validDay(t.date) || validateExtras(t) || (t.result==="Open" && t.closeDate) ||
       !["Open", "Win", "Loss", "Breakeven"].includes(t.result) ||
       [t.net, t.lots, t.exit].some(
         (x) => x !== "" && x != null && !Number.isFinite(+x),
@@ -211,38 +220,52 @@ export default function Transfer({ real, rows, name, save, csv, reload }: any) {
     const { zipSync, strToU8 } = await import("fflate");
     const files: any = {},
       types: Trade = {};
-    for (const key of new Set<string>(real.flatMap(images))) {
+    const fresh=await fetch("/api",{cache:"no-store"});
+    if(!fresh.ok)throw Error("Sign in again before backing up.");
+    const snapshot:Trade[]=await fresh.json();
+    const versions=(data:Trade[])=>JSON.stringify(data.map(x=>x.id+":"+(x.revision??0)).sort());
+    if(versions(snapshot)!==versions(real))throw Error("Journal has changed. Refresh before backing up.");
+    let size=0;
+    const hashes:Record<string,string>={};
+    for (const key of new Set<string>(snapshot.flatMap(images))) {
       const res = await fetch("/api?image=" + key);
       if (!res.ok) throw Error("A screenshot is unavailable. Backup stopped.");
       files[key] = new Uint8Array(await res.arrayBuffer());
+      size+=files[key].length;
+      if(size>500000000)throw Error("Backup exceeds the 500 MB device limit.");
+      hashes[key]=await checksum(files[key]);
       types[key] = res.headers.get("content-type");
     }
     files["journal.json"] = strToU8(
-      JSON.stringify({ name, types, records: real }),
+      JSON.stringify({ name, types, hashes, records: snapshot }),
     );
-    download(zipSync(files, { level: 0 }), "Harifx-backup.zip");
-    try{localStorage.setItem("backup10:"+name,String(Date.now()));window.dispatchEvent(new Event("backup10"))}catch{}
+    const archive=zipSync(files,{level:0});
+    if(archive.length>500000000)throw Error("Backup exceeds the 500 MB restore limit.");
+    download(archive,"Harifx-backup.zip");
   }
   async function preview(f: File) {
     D([]);
     Z(null);
-    if (f.size > 100000000) throw Error("Use a file below 100 MB.");
-    if (f.name.endsWith(".zip")) {
+    const zip=/\.zip$/i.test(f.name);
+    if(f.size>(zip?500000000:100000000))throw Error(zip?"Use a backup below 500 MB.":"Use a file below 100 MB.");
+    if (zip) {
       const { unzipSync, strFromU8 } = await import("fflate");
       let size = 0;
       const files = unzipSync(new Uint8Array(await f.arrayBuffer()), {
         filter: (x) => {
           size += x.originalSize;
-          if (size > 130000000) throw Error("Backup is too large.");
+          if (size > 500000000) throw Error("Backup is too large.");
           return true;
         },
       });
       const data = JSON.parse(strFromU8(files["journal.json"]));
       if (data.name !== name || !Array.isArray(data.records))
         throw Error("Use a backup for this username.");
-      const missing = data.records.filter(
-        (x: Trade) => !real.some((y: Trade) => y.id === x.id),
-      );
+      const existing=new Set(real.map((x:Trade)=>x.id));
+      const missing=data.records.filter((x:Trade)=>!existing.has(x.id));
+      for(const key of new Set<string>(missing.flatMap(images))){
+        if(!files[key]?.length || !data.types?.[key] || (data.hashes && data.hashes[key]!==await checksum(files[key])))throw Error("Missing or damaged image. Restore cancelled.");
+      }
       Z({ files, types: data.types });
       D(missing);
       M(missing.length + " missing records. Existing records will be kept.");
@@ -280,7 +303,7 @@ export default function Transfer({ real, rows, name, save, csv, reload }: any) {
     D(unique);
   }
   async function apply() {
-    let added = 0;
+    let added = 0, processed=0;
     try {
       for (const x of draft) {
         const fd = new FormData();
@@ -304,13 +327,13 @@ export default function Transfer({ real, rows, name, save, csv, reload }: any) {
           await save(fd, false);
           added++;
         }
-        M(added + " records added");
+        processed++;M(added + " records added");
       }
-    } finally {
-      D([]);
-      Z(null);
-      reload();
+    } catch(e:any){
+      D(draft.slice(processed));
+      throw Error(processed+" processed. "+e.message+" Retry to resume, or refresh and reselect the file.");
     }
+    D([]);Z(null);reload();M(added+" added · "+(processed-added)+" skipped");
   }
   return (
     <div className="transfer">

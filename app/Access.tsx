@@ -482,6 +482,7 @@ export function Profile({ user, setUser, Modal }: any) {
                             ? await Promise.all(fresh.map(codeKey))
                             : undefined,
                           disable: mode === "Visitor access" && !on,
+                          visitorUntil:mode==="Visitor access" && on ? (f.get("until")?Date.parse(String(f.get("until"))):0):undefined,
                           access:
                             mode === "Visitor access" && on
                               ? f.getAll("access")
@@ -600,10 +601,9 @@ export function Profile({ user, setUser, Modal }: any) {
                         {on ? (
                           <>
                             <p>
-                              Access stays on until you turn it off or reset
-                              your password. Visitors can copy anything you
-                              share.
+                              Leave expiration blank for ongoing access. Visitors can copy what you share.
                             </p>
+                            <label>Visitor expiration · local time<input name="until" type="datetime-local" defaultValue={user.sharing&&user.visitorUntil?new Date(user.visitorUntil-new Date(user.visitorUntil).getTimezoneOffset()*60000).toISOString().slice(0,16):""}/></label>
                             <label className="check"><input type="checkbox" name="access" value="portfolio" defaultChecked={user.sharing&&user.access.includes("portfolio")} onChange={e=>{if(e.target.checked)e.target.form?.querySelectorAll<HTMLInputElement>('input[name="access"]').forEach(x=>{if(x!==e.target)x.checked=false})}}/>Portfolio only · all-time results and records, including dollar amounts. No trade details or proof.</label>
                             {Object.entries(sections).map(([k, v]) => (
                               <label className="check" key={k}>
@@ -717,4 +717,5 @@ export function Profile({ user, setUser, Modal }: any) {
     </>
   );
 }
+
 

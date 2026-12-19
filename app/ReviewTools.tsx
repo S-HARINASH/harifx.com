@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
 import { type Trade, date, stats } from "./model";
+import {Recovery} from "./TradeAnalysis";
+import {review} from "./practiceMath";
 import { check } from "./logic";
 const money = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -312,7 +314,10 @@ export function Library({ strategies, save, close }: any) {
     </>
   );
 }
-export function Insights({ done }: { done: Trade[] }) {
+export function Insights({ done,open }: { done: Trade[],open:(t:Trade)=>void }) {
+  const [day,pick]=useState("");
+  const selected=day?done.filter(t=>t.date===day):[];
+  const summary=review(selected);
   const cash = done.filter((x) => x.net != null && x.net !== ""),
     sum = (a: Trade[]) => a.reduce((n, x) => n + Number(x.net), 0);
   const [month, M] = useState(
@@ -322,9 +327,10 @@ export function Insights({ done }: { done: Trade[] }) {
     days = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
   const [group, G] = useState("Strategy");
   const groups: Record<string, (x: Trade) => string> = {
+    "News event": (x) => x.news,
     Strategy: (x) => x.strategy,
     Weekday: (x) =>
-      new Date(x.date + "T12:00").toLocaleDateString("en-US", {
+      new Date((x.entryDate||x.date) + "T12:00").toLocaleDateString("en-US", {
         weekday: "long",
       }),
     "Entry hour": (x) => x.time?.slice(0, 2) && x.time.slice(0, 2) + ":00",
@@ -394,14 +400,7 @@ export function Insights({ done }: { done: Trade[] }) {
           [
             "Checklist discipline",
             scored.length
-              ? Math.round(
-                  (100 *
-                    scored.reduce(
-                      (s, x) => s + (x.ticks?.length || 0) / x.rulesList.length,
-                      0,
-                    )) /
-                    scored.length,
-                ) + "%"
+              ? Math.round(review(scored).discipline || 0) + "%"
               : "—",
           ],
         ].map(([k, v]) => (
@@ -419,7 +418,7 @@ export function Insights({ done }: { done: Trade[] }) {
               type="month"
               aria-label="Calendar month"
               value={month}
-              onChange={(e) => e.target.value && M(e.target.value)}
+              onChange={(e) => {if(e.target.value){pick("");M(e.target.value)}}}
             />
           </div>
           <p>
@@ -430,12 +429,16 @@ export function Insights({ done }: { done: Trade[] }) {
               <small key={d}>{d}</small>
             ))}
             {Array.from({ length: days }, (_, i) => {
-              const trades = daily.filter((t) => +t.date.slice(-2) === i + 1),
-                net = sum(trades);
+              const key=month+"-"+String(i+1).padStart(2,"0");
+              const trades = done.filter(t=>t.date===key),priced=trades.filter(t=>t.net!=null&&t.net!==""),net=sum(priced);
+              const choose=()=>pick(day===key?"":key);
               return (
                 <div
                   key={i}
-                  title={trades.length + " trades · " + money(net)}
+                   role="button" tabIndex={0} aria-pressed={day===key}
+                   aria-label={key+" · "+trades.length+" trades"} onClick={choose}
+                   onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();choose()}}}
+                  title={trades.length + " trades · " + (priced.length?money(net):"—")}
                   style={{
                     gridColumn:
                       i === 0 ? ((start.getDay() + 6) % 7) + 1 : undefined,
@@ -443,11 +446,13 @@ export function Insights({ done }: { done: Trade[] }) {
                   className={net > 0 ? "pos" : net < 0 ? "neg" : ""}
                 >
                   {i + 1}
-                  <b>{trades.length ? money(net) : ""}</b>
+                  <b>{priced.length ? money(net) : trades.length?"—":""}</b>
                 </div>
               );
             })}
           </div>
+          {day&&<div><p>{day} · {summary.count} trades · {summary.cash} priced · {stats(selected).w}W / {stats(selected).l}L · {summary.discipline==null?"—":summary.discipline.toFixed(0)+"%"} discipline</p>
+          {selected.map(t=><button key={t.id} onClick={()=>open(t)}>{t.symbol} · {t.result} · {t.net!=null&&t.net!==""?money(+t.net):"—"} {t.news||""}</button>)}</div>}
         </section>
         <section>
           <div className="between">
@@ -492,6 +497,7 @@ export function Insights({ done }: { done: Trade[] }) {
       </div>
       <section className="insights">
         <h2>Trading insights</h2>
+        <Recovery done={done}/>
         <p>
           Excluding {violations.length} priced trades with a violation or missed
           checklist item would leave {money(eq - sum(violations))} versus{" "}

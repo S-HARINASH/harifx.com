@@ -31,12 +31,6 @@ export function Bin({save,name,label}:any){
  <small>{label(t.account)} {t.stage} · Deleted {new Date(t.removed).toLocaleString()}</small>
  <div className="actions5"><button disabled={busy} onClick={()=>change(t,"restore")}>Restore</button>{t.account&&t.account!=="personal"&&<button disabled={busy} onClick={()=>change(t,"copy")}>Restore as personal</button>}<button disabled={busy} className="red" onClick={()=>change(t,"purge")}>Delete forever</button></div></div>)}</div>
 }
-export function Reminder({name,open}:any){
- const [due,D]=useState(false)
- useEffect(()=>{function check(){try{D(Date.now()-Number(localStorage.getItem("backup10:"+name)||0)>604800000&&Date.now()>Number(localStorage.getItem("snooze10:"+name)||0))}catch{}}
- check();window.addEventListener("backup10",check);const timer=setInterval(check,60000);return ()=>{clearInterval(timer);window.removeEventListener("backup10",check)}},[name])
- return due?<div className="between remind10"><span>Weekly reminder · Save a full backup on this device.</span><button onClick={open}>Back up</button><button onClick={()=>{D(false);try{localStorage.setItem("snooze10:"+name,String(Date.now()+86400000))}catch{}}}>Tomorrow</button></div>:null
-}
 export function Streak({data}:any){
  const r=records(data)
  if(!r.count)return null

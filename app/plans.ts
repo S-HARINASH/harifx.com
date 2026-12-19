@@ -378,6 +378,7 @@ export function advance(a: Trade) {
     best: "",
     balance: a.capital,
     equity: a.capital,
+    snapshotThrough: "",
     dayFloor: "",
     floor: "",
     checked: date(),
@@ -392,12 +393,12 @@ export function advance(a: Trade) {
   };
 }
 
-export function transition(a: Trade) {
-  const r = check(a);
+export function transition(a: Trade, confirmed=false) {
+  const r = check(a.status==="Passed"?{...a,status:"Active"}:a);
   if (r.flag === "Loss limit reached" || r.flag === "Daily limit reached")
     return { ...a, status: "Failed", failure: r.flag };
   if (
-    !r.funded &&
+    confirmed && r.flag!=="Daily pause" && !r.missing && !a.hold && !r.funded &&
     !a.hasOpen &&
     (a.status === "Passed" || r.flag === "Targets met")
   )

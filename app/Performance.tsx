@@ -88,8 +88,8 @@ export function Compare({
               value={money ? "USD" : "R"}
               onChange={(e) => M(e.target.value === "USD")}
             >
-              <option>R</option>
-              <option>USD</option>
+              <option value="R">Risk units (R)</option>
+              <option value="USD">Net P&amp;L ($)</option>
             </select>
           )}
         </div>

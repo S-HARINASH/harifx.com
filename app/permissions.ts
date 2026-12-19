@@ -5,7 +5,12 @@ export const sections = {
   proof: "Screenshots, certificates and chart links",
 };
 export function grants(p: any): string[] {
-  return p.permissions ? JSON.parse(p.permissions) : Object.keys(sections);
+  const keys:string[]=p.permissions?JSON.parse(p.permissions):Object.keys(sections);
+  return keys.filter(k=>!k.startsWith("until:"));
+}
+export function expires(p:any):number{
+  const marker=JSON.parse(p.permissions||"[]").find((k:string)=>k.startsWith("until:"));
+  return marker?Number(marker.slice(6)):0;
 }
 export function permitted(p: any, rows: any[]) {
   if (p.role !== "visitor") return rows;
