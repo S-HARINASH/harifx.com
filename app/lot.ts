@@ -32,7 +32,10 @@ export function plan(t:Trade,autoRate?:number){
  else if(!(budget>0&&Number.isFinite(budget))||t.riskMode==="Percent"&&(!(t.riskPct>0&&t.capital>0)||t.riskPct>100))issue="Enter a positive budget or a balance and risk up to 100%."
  else if(t.fee<0||!(t.min>0&&t.step>0)||t.max!==""&&+t.max<+t.min||t.future&&(!Number.isInteger(+t.step)||!Number.isInteger(+t.min)))issue="Check the fee, minimum, maximum and step."
  else if(calc.size===null||!Number.isFinite(cost))issue="Check the contract values."
- const cap=t.max!==""?Math.min(+t.max,budget/cost):budget/cost
+ const raw=issue?null:budget/cost
+ const cap=t.max!==""?Math.min(+t.max,raw??0):(raw??0)
+ const minimumRisk=issue?null:+(cost*t.min).toFixed(10)
+ const shortfall=minimumRisk===null?null:Math.max(0,+(minimumRisk-budget).toFixed(10))
  let lots=0
  if(!issue){
   const increments=Math.floor((cap-t.min)/t.step+1e-9)
@@ -40,5 +43,5 @@ export function plan(t:Trade,autoRate?:number){
   if(!Number.isSafeInteger(increments)||!Number.isFinite(lots)||lots*cost>budget+1e-7){lots=0;issue="Check volume precision."}
   else if(!lots)issue="Minimum size exceeds this budget."
  }
- return {gap,sl,pv,budget,cost,lots,issue,loss:+(lots*cost).toFixed(10),conversion,baseUSD}
+ return {raw,minimumRisk,shortfall,belowMinimum:raw!==null&&lots===0&&issue.startsWith("Minimum"),gap,sl,pv,budget,cost,lots,issue,loss:+(lots*cost).toFixed(10),conversion,baseUSD}
 }
