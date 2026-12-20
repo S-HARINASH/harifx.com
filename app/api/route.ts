@@ -11,7 +11,7 @@ import { env } from "cloudflare:workers";
 import { getDb } from "../../db";
 import { trades } from "../../db/schema";
 import { transition } from "../plans";
-import { cents } from "../logic";
+import { cents, dailyMetrics } from "../logic";
 import type { Trade } from "../model";
 const bad = (msg = "Invalid record") => new Response(msg, { status: 400 });
 export async function GET(request: Request) {
@@ -308,6 +308,7 @@ export async function POST(request: Request) {
       a.days = Math.max(after, (+a.days || 0) + after - before);
     } else
       a.days = Math.max(+a.days || 0, new Set(entries.map((x) => x.date)).size);
+    Object.assign(a, dailyMetrics(a, entries));
     return transition(a,t.kind==="account" && form.get("confirmedPass")==="1");
   }
   if (trade(t)) {

@@ -162,3 +162,66 @@ test("Legion and FTM programs, search aliases and funded terms",async()=>{
   assert.equal(check(funded).ratio,25);
   assert.equal(create(select("FTM Instant Funding Pro")[0]).stage,"Funded");
 });
+
+const {plans,create,advance}=await import("../app/plans.ts");
+const {dailyMetrics}=await import("../app/logic.ts");
+function preset(firm,plan) {
+  const p=plans.find(x=>x.firm===firm && x.plan===plan);
+  assert.ok(p,firm+" "+plan);
+  return create(p);
+}
+test("E8 One limits and funded consistency respect overrides",()=>{
+  const a=preset("E8 Markets","One · custom");
+  assert.deepEqual([a.loss,a.daily,a.mode,a.consistency],[4,3,"Trailing",0]);
+  assert.equal(advance(a).consistency,40);
+  assert.equal(advance({...a,loss:6}).loss,6);
+});
+test("qualification uses closed daily net, threshold inclusive, and manual overrides",()=>{
+  const entries=[{date:"2026-12-01",net:52},{date:"2026-12-01",net:-2.01},
+    {date:"2026-12-01",closeDate:"2026-12-02",net:50},
+    {date:"2026-12-03",net:50},{date:"2026-12-04",net:51,result:"Open"}];
+  for(const [firm,plan] of [["AquaFunded","1 Step Standard"],["AquaFunded","2 Step Standard"],["FXIFY","2-Phase Pro"]]){
+    const a=preset(firm,plan);
+    Object.assign(a,{days:4,balance:12000,equity:12000,dayFloor:9000,floor:9000},dailyMetrics(a,entries));
+    assert.equal(check(a).days,2);
+    assert.equal(check(a).flag,"More days required");
+    assert.equal(check({...a,good:3}).flag,"Targets met");
+    assert.equal(check({...a,good:0}).days,0);
+  }
+});
+test("funded day counts reset and support a new payout cycle",()=>{
+  for(const [firm,plan,min] of [["FXIFY","2-Phase Pro",3],["Blue Guardian","1 Step Standard",3],
+    ["Blue Guardian","2 Step Standard",3],["Blue Guardian","1 Step Nano",5]]){
+    let a=preset(firm,plan);
+    while(a.stage!=="Funded") a=advance({...a,good:7,countedDays:6});
+    assert.equal(a.min,min);
+    assert.equal(check(a).days,0);
+    a.cycleFrom="2026-12-04";
+    Object.assign(a,dailyMetrics(a,[{date:"2026-12-03",net:100},{date:"2026-12-04",net:50}]));
+    assert.equal(check(a).days,1);
+  }
+});
+test("GOAT payout date, Guard version, confirmed hits and hard checkout option",()=>{
+  const a=preset("Goat Funded Trader","2 Step GOAT");
+  const fund=date=>advance(advance({...a,date}));
+  assert.equal(fund("2026-07-24").min,3);
+  assert.equal(fund("2026-07-25").min,4);
+  const old=fund("2026-12-01"),current=fund("2026-12-02");
+  assert.equal(check(old).guard.limit,200);
+  assert.equal(check({...old,guardHits:1}).guard.split,50);
+  assert.equal(transition({...old,guardHits:2}).status,"Failed");
+  assert.equal(check(current).guard.limit,100);
+  assert.deepEqual([1,2,3].map(guardHits=>check({...current,guardHits}).guard.split),[60,40,20]);
+  assert.equal(transition({...current,guardHits:4}).status,"Failed");
+  assert.equal(transition({...a,hardFloating:true,guardHits:1}).status,"Failed");
+  assert.equal(check(a).guard,null);
+});
+test("FTMO uses order or merger date to select consistency denominator",()=>{
+  const a={...preset("FTMO","1-Step"),date:"2026-10-11",balance:11000};
+  Object.assign(a,dailyMetrics(a,[{date:"2026-10-13",net:600},{date:"2026-10-14",net:600},{date:"2026-10-15",net:-200}]));
+  assert.equal(check(a).ratio,50);
+  assert.equal(check({...a,date:"2026-10-12"}).ratio,60);
+  assert.equal(check({...a,mergeDate:"2026-10-12"}).ratio,60);
+  assert.equal(check({...a,mergeDate:"2026-10-11"}).ratio,50);
+  assert.equal(check({...a,ftmoBasis:false,best:600,base:1500}).ratio,40);
+});

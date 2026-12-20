@@ -21,7 +21,7 @@ import {
   BookOpen,
   Paperclip,
 } from "lucide-react";
-import { check, cents } from "./logic";
+import { check, cents, dailyMetrics } from "./logic";
 import { advance, create, plans, findPlans, fundedTerms } from "./plans";
 import { date, type Trade } from "./model";
 import { Scan } from "./Scan";
@@ -97,6 +97,18 @@ function Report({ a }: any) {
         <span>Daily room</span>
         <b>{+a.daily ? money(r.dayLeft) : "No limit"}</b>
       </div>
+      {r.guard && (
+        <div className="between">
+          <span>{a.hardFloating ? "Floating loss limit" : "Goat Guard"} · {r.guard.pct}% ({money(r.guard.limit)})</span>
+          <b>{r.guard.hits} / {r.guard.breachAt} hits{r.guard.split != null && " · " + r.guard.split + "% split"}</b>
+        </div>
+      )}
+      {a.ftmoBasis && (
+        <div className="between">
+          <span>{r.legacy ? "Positive days" : "Total closed profit"}</span>
+          <b>{money(r.basis ?? 0)}</b>
+        </div>
+      )}
       {(!r.funded || +a.min > 0) && (
         <div className="between">
           <span>{a.dayType} days{r.funded ? " for payout" : ""}</span>
@@ -178,7 +190,20 @@ export default function Props({
     }catch(err:any){E(err.message||"Account change failed. Try again.")}
     finally{B(false)}
   }
-  const update = (v: Trade) => A((old) => (old ? { ...old, ...v } : null));
+  const update = (v: Trade) => A(old => {
+    if (!old) return null;
+    const next = { ...old, ...v };
+    if (next.goatRules && ("date" in v || "hardFloating" in v)) {
+      next.fundMin = next.date >= "2026-07-25" ? 4 : 3;
+      if (next.stage === "Funded") next.min = next.fundMin;
+      if ("hardFloating" in v) next.guardHits = "";
+    }
+    if ((next.qualifyPct || next.ftmoBasis) && ("capital" in v || "cycleFrom" in v || "stage" in v)) {
+      Object.assign(next, dailyMetrics(next, next.id ? trades.filter((t: Trade) =>
+        t.account === next.id && t.stage === next.stage) : []));
+    }
+    return next;
+  });
   const put = (k: string, v: any) =>
     update({
       [k]: v,
@@ -193,6 +218,7 @@ export default function Props({
         ? { balance: v, equity: v }
         : {}),
       ...([
+        "date", "mergeDate", "hardFloating", "fundConsistency",
         "mode",
         "daily",
         "loss",
@@ -222,7 +248,7 @@ export default function Props({
             step={type === "number" ? "any" : undefined}
             min={
               type === "number" &&
-              !["balance", "equity", "floor", "dayFloor"].includes(k)
+              !["balance", "equity", "floor", "dayFloor", "closedTotal"].includes(k)
                 ? 0
                 : undefined
             }
@@ -863,12 +889,17 @@ export default function Props({
                   a.loss > 100 ||
                   a.daily > 100 ||
                   a.consistency > 100 ||
+                  a.fundConsistency > 100 ||
+                  (a.qualifyPct && a.good !== "" && !Number.isInteger(+a.good)) ||
+                  (a.ftmoBasis && a.mergeDate && a.mergeDate < a.date) ||
                   a.split > 100 ||
                   a.targets.some((x: any) => !(x > 0)))
               )
                 return E(
                   "Check the starting size, targets and loss limits. Use percentages from your contract.",
                 );
+              if (a.kind === "account" && check(a).guard?.breached && a.status !== "Failed" &&
+                !window.confirm("These confirmed floating loss hits mark the account failed. Save this result?")) return;
               if (!del && scan) return;
               if (!del && a.kind === "payout" && !(a.amount > 0))
                 return E("Enter the amount received.");
@@ -954,6 +985,20 @@ export default function Props({
                   {field("alias", "Account nickname", "text", true)}
                   {field("date", "Purchase date", "date", true)}
                   {field("capital", "Stage size ($)", "number", true)}
+                  {a.ftmoBasis && field("mergeDate", "Merger date (if merged)", "date")}
+                  {a.goatRules && <>
+                    {tick("hardFloating", "Purchased the 1% hard floating loss option")}
+                    <small>{a.hardFloating
+                      ? "First hit breaches the account in any phase. Goat Guard does not apply."
+                      : a.date >= "2026-12-02"
+                      ? "Funded Goat Guard · 1% floating loss. Splits fall to 60%, 40%, then 20%. Fourth hit breaches."
+                      : "Funded Goat Guard · 2% floating loss. First hit reduces the split to 50%. Second hit breaches."}</small>
+                    {(a.hardFloating || a.stage === "Funded") && <label>Firm-confirmed hits
+                      <input type="number" min="0" step="1" value={a.guardHits ?? ""}
+                        onChange={e => put("guardHits", e.target.value)} />
+                      <small>Enter confirmed hits only. Saving a breach marks this account failed.</small>
+                    </label>}
+                  </>}
                   {a.firm === "Custom" &&
                     choice(
                       "Evaluation phases",
@@ -991,7 +1036,8 @@ export default function Props({
                           dayFloor: "",
                           floor: "",
                           days: 0,
-                          good: 0,
+                          good: a.qualifyPct ? "" : 0,
+                          guardHits: "", cycleFrom: "", closedTotal: "",
                           best: "",
                           base: "",
                           ...(v === "Funded"
@@ -1087,7 +1133,9 @@ export default function Props({
                   {field("consistency", "Consistency % · 0 off")}
                   {a.stage !== "Funded" && a.fundConsistency != null &&
                     field("fundConsistency", "Funded consistency %")}
-                  {field("split", "Your payout split %")}
+                  {check(a).guard?.split != null
+                    ? <label>Adjusted payout split<output>{check(a).guard?.split}%</output></label>
+                    : field("split", "Your payout split %")}
                   {choice(
                     "Reward cycle",
                     [
@@ -1181,11 +1229,22 @@ export default function Props({
                     field("floor", "Current loss floor ($)")}
                   {+a.daily > 0 && field("dayFloor", "Daily loss floor ($)")}
                   {field("days", "Trading days")}
-                  {field("good", "Qualifying profit days")}
+                  {a.qualifyPct && a.stage === "Funded" && +a.min > 0 &&
+                    field("cycleFrom", "Current payout cycle start", "date")}
+                  {a.qualifyPct && a.dayType === "Profitable" && +a.min > 0 ? <>
+                    {field("good", "Qualifying days override")}
+                    <small>Leave blank to count journal days with at least {money(a.capital * a.qualifyPct / 100)} net ({a.qualifyPct}%). Use the firm’s closing dates.{a.stage === "Funded" && " Set the cycle start after each payout."}</small>
+                  </> : field("good", "Qualifying profit days")}
                   {+a.consistency > 0 && (
                     <>
-                      {field("best", "Best day ($)")}
-                      {a.targetBasis && a.stage !== "Funded" ? <p>Consistency uses the phase profit target.</p> : field("base", "Eligible profit ($)")}
+                      {field("best", a.ftmoBasis ? "Best day override ($)" : "Best day ($)")}
+                      {a.ftmoBasis ? <>
+                        {check(a).legacy ? field("base", "Positive days total override ($)") : field("closedTotal", "Total closed profit override ($)")}
+                        <small>Best day from journal · {money(a.journalBest || 0)}. {check(a).legacy
+                          ? "Only profitable days count toward the base. Leave overrides blank for journal totals."
+                          : "Defaults to stage balance minus starting capital. Enter total closed profit if withdrawals affect the balance."}</small>
+                      </> :
+                      a.targetBasis && a.stage !== "Funded" ? <p>Consistency uses the phase profit target.</p> : field("base", "Eligible profit ($)")}
                     </>
                   )}
                 </div>

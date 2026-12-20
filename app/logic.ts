@@ -125,7 +125,38 @@ export function parseImage(text: string, kind: string) {
   }
   return z;
 }
+// Group by the recorded firm closing date, including commissions and swaps in net.
+export function dailyMetrics(a: Trade, entries: Trade[]) {
+  if (!a.qualifyPct && !a.ftmoBasis) return {};
+  const totals = new Map<string, number>();
+  for (const t of entries) {
+    const day = t.closeDate || t.date;
+    if (t.result === "Open" || !day || !present(t.net) ||
+        (a.stage === "Funded" && a.cycleFrom && day < a.cycleFrom)) continue;
+    totals.set(day, (totals.get(day) || 0) + Math.round(+t.net * 100));
+  }
+  let countedDays = 0, positiveTotal = 0, journalBest = 0;
+  for (const net of totals.values()) {
+    if (a.qualifyPct && net >= +a.capital * a.qualifyPct) countedDays++;
+    positiveTotal += Math.max(0, net);
+    journalBest = Math.max(journalBest, net);
+  }
+  return { countedDays, positiveTotal: positiveTotal / 100, journalBest: journalBest / 100 };
+}
+
+export function goatGuard(a: Trade) {
+  if (!a.goatRules || (!a.hardFloating && a.stage !== "Funded")) return null;
+  const modern = a.date >= "2026-12-02";
+  const pct = a.hardFloating || modern ? 1 : 2;
+  const hits = Number(a.guardHits || 0);
+  const breachAt = a.hardFloating ? 1 : modern ? 4 : 2;
+  const breached = hits >= breachAt;
+  const split = breached ? null : hits ? (modern ? [60,40,20][hits-1] : 50) : null;
+  return { pct, limit: +a.capital * pct / 100, hits, breachAt, breached, split };
+}
+
 export function check(a: Trade) {
+  const guard = goatGuard(a);
   const start = +a.capital,
     b = Number(a.balance),
     eq = a.equity !== "" && a.equity != null ? +a.equity : b;
@@ -147,14 +178,17 @@ export function check(a: Trade) {
   const incomplete = !present(a.balance) || !present(a.equity) || !(start>0) || !present(a.loss);
   const remaining = max == null || incomplete || !present(max) ? null : Math.min(eq, b) - max,
     dayLeft = daily == null || incomplete || !present(daily) ? null : eq - daily;
-  const basis = a.targetBasis && !funded ? target : a.base;
+  const legacy = a.ftmoBasis && a.date < "2026-10-12" && !(a.mergeDate >= "2026-10-12");
+  const basis = a.ftmoBasis ? (legacy ? (present(a.base) ? +a.base : a.positiveTotal) : present(a.closedTotal) ? +a.closedTotal : profit)
+    : a.targetBasis && !funded ? target : a.base;
+  const best = a.ftmoBasis && !present(a.best) ? a.journalBest : a.best;
   const ratio =
-    a.consistency && a.best > 0 && basis > 0 ? (a.best / basis) * 100 : null;
+    a.consistency && best > 0 && basis > 0 ? (best / basis) * 100 : null;
   const meets =
     !+a.consistency || (ratio != null && ratio <= +a.consistency + 1e-8);
-  const days = (a.dayType === "Trading" ? +a.days : +a.good) || 0;
+  const days = (a.dayType === "Trading" ? +a.days : a.qualifyPct && !present(a.good) ? a.countedDays : +a.good) || 0;
   const missing = incomplete || remaining == null || (+a.daily>0 && dayLeft==null);
-  const flag =
+  const flag = guard?.breached ? "Floating loss limit reached" :
     a.status && a.status !== "Active"
       ? "Tracked · " + a.status
       : remaining !== null && remaining <= 0.00001
@@ -179,7 +213,7 @@ export function check(a: Trade) {
                         : "Targets met"
                 : "In progress";
   return {
-    flag,
+    flag, guard, legacy, basis, best,
     max,
     profit,
     remaining,
